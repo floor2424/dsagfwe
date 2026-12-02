@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <defs>
+    <linearGradient id="auraGrad1" x1="12" y1="54" x2="52" y2="10" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#38BDF8" />
+      <stop offset="50%" stop-color="#818CF8" />
+      <stop offset="100%" stop-color="#A855F7" />
+    </linearGradient>
+    <linearGradient id="auraGrad2" x1="30" y1="14" x2="52" y2="52" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#C084FC" />
+      <stop offset="100%" stop-color="#6D28D9" />
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="16" fill="#0D0B1A" />
+  <path d="M32 11L13 51C11.8 53.5 14.3 56 16.8 54.6L31.2 46.5C31.7 46.2 32.3 46.2 32.8 46.5L47.2 54.6C49.7 56 52.2 53.5 51 51L32 11Z" fill="url(#auraGrad1)" />
+  <path d="M32 11L39 39.5L47.2 54.6C49.7 56 52.2 53.5 51 51L32 11Z" fill="url(#auraGrad2)" opacity="0.88" />
+  <path d="M24.5 39.5L32 23.5L39.5 39.5L32 35.8L24.5 39.5Z" fill="#0D0B1A" />
+</svg>

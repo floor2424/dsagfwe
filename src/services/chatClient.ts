@@ -1,0 +1,221 @@
+import type {
+  GatewayLiveStatus,
+  GatewaySettings,
+  Message,
+} from '../types';
+
+interface OutboundMessagePart {
+  type: 'text' | 'image_url';
+  text?: string;
+  image_url?: { url: string };
+}
+
+interface OutboundMessage {
+  role: 'system' | 'user' | 'assistant';
+  content: string | OutboundMessagePart[];
+}
+
+function formatMessagesForOpenAI(messages: Message[]): OutboundMessage[] {
+  const systemPrompt: OutboundMessage = {
+    role: 'system',
+    content:
+      'You are a helpful, accurate, and thoughtful AI assistant in AuraChat (powered by FreeLLMAPI). Format responses cleanly with Markdown and fenced code blocks when appropriate.',
+  };
+
+  const history: OutboundMessage[] = messages.map((m) => {
+    if (m.role === 'assistant' || !m.attachments || m.attachments.length === 0) {
+      return { role: m.role, content: m.content };
+    }
+
+    const parts: OutboundMessagePart[] = [];
+    const textFiles = m.attachments.filter((a) => a.kind === 'file');
+    const images = m.attachments.filter((a) => a.kind === 'image');
+
+    let combinedText = m.content;
+    if (textFiles.length > 0) {
+      const fileBlocks = textFiles
+        .map(
+          (f) =>
+            `\n\n--- Attached File: ${f.name} ---\n\`\`\`\n${f.content.slice(0, 24000)}\n\`\`\``
+        )
+        .join('');
+      combinedText = `${combinedText}${fileBlocks}`;
+    }
+
+    if (images.length === 0) {
+      return { role: 'user', content: combinedText };
+    }
+
+    if (combinedText.trim()) {
+      parts.push({ type: 'text', text: combinedText });
+    }
+    for (const img of images) {
+      parts.push({
+        type: 'image_url',
+        image_url: { url: img.content },
+      });
+    }
+    return { role: 'user', content: parts };
+  });
+
+  return [systemPrompt, ...history];
+}
+
+async function consumeSseStream(
+  body: ReadableStream<Uint8Array>,
+  onDelta: (delta: string) => void,
+  signal?: AbortSignal
+): Promise<void> {
+  const reader = body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+
+  try {
+    while (true) {
+      if (signal?.aborted) {
+        await reader.cancel();
+        break;
+      }
+      const { done, value } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+
+      const lines = buffer.split('\n');
+      buffer = lines.pop() || '';
+
+      for (const rawLine of lines) {
+        const line = rawLine.trim();
+        if (!line || !line.startsWith('data:')) continue;
+        const payload = line.slice(5).trim();
+        if (payload === '[DONE]') return;
+        try {
+          const parsed = JSON.parse(payload) as {
+            choices?: Array<{
+              delta?: { content?: string; reasoning_content?: string };
+              message?: { content?: string };
+            }>;
+          };
+          const choice = parsed.choices?.[0];
+          const text = choice?.delta?.content ?? choice?.message?.content ?? '';
+          if (text) {
+            onDelta(text);
+          }
+        } catch {
+          // Ignore non-JSON keepalive frames
+        }
+      }
+    }
+  } finally {
+    reader.releaseLock();
+  }
+}
+
+export async function streamChatCompletion(params: {
+  modelId: string;
+  freellmapiRoute: string;
+  messages: Message[];
+  gateway: GatewaySettings;
+  signal?: AbortSignal;
+  onDelta: (delta: string) => void;
+}): Promise<{ routedVia: string; isDemoFallback: boolean }> {
+  const outboundMessages = formatMessagesForOpenAI(params.messages);
+
+  // Direct browser mode (for pure static hosting like GitHub Pages pointing straight at localhost:3001 or CORS-enabled FreeLLMAPI)
+  if (params.gateway.directBrowserMode && params.gateway.freellmapiUrl.trim()) {
+    const cleanBase = params.gateway.freellmapiUrl
+      .trim()
+      .replace(/\/+$/, '');
+    const v1Base = cleanBase.endsWith('/v1') ? cleanBase : `${cleanBase}/v1`;
+    const targetModel =
+      params.gateway.modelOverrides[params.modelId]?.trim() ||
+      params.freellmapiRoute ||
+      'auto';
+
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+    };
+    if (params.gateway.freellmapiKey.trim()) {
+      headers['Authorization'] = `Bearer ${params.gateway.freellmapiKey.trim()}`;
+    }
+
+    const res = await fetch(`${v1Base}/chat/completions`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        model: targetModel,
+        messages: outboundMessages,
+        stream: true,
+      }),
+      signal: params.signal,
+    });
+
+    if (!res.ok || !res.body) {
+      throw new Error(`FreeLLMAPI upstream returned HTTP ${res.status}`);
+    }
+
+    const routedVia =
+      res.headers.get('x-routed-via') || `freellmapi/${targetModel}`;
+    await consumeSseStream(res.body, params.onDelta, params.signal);
+    return { routedVia, isDemoFallback: false };
+  }
+
+  // Default: Serverless /api/chat (works on Vercel Free Tier, Cloudflare Pages, and local Vite dev!)
+  const res = await fetch('/api/chat', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      model: params.modelId,
+      messages: outboundMessages,
+      gatewayOverride: {
+        freellmapiUrl: params.gateway.freellmapiUrl || undefined,
+        freellmapiKey: params.gateway.freellmapiKey || undefined,
+        providerKeys: params.gateway.providerKeys,
+        modelOverrides: params.gateway.modelOverrides,
+      },
+    }),
+    signal: params.signal,
+  });
+
+  if (!res.ok || !res.body) {
+    throw new Error(`Chat gateway returned HTTP ${res.status}`);
+  }
+
+  const routedVia = res.headers.get('X-Routed-Via') || params.freellmapiRoute;
+  const isDemoFallback = res.headers.get('X-Demo-Fallback') === 'true';
+
+  await consumeSseStream(res.body, params.onDelta, params.signal);
+  return { routedVia, isDemoFallback };
+}
+
+export async function fetchGatewayStatus(
+  gateway: GatewaySettings
+): Promise<GatewayLiveStatus> {
+  try {
+    const res = await fetch('/api/status', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        gatewayOverride: {
+          freellmapiUrl: gateway.freellmapiUrl || undefined,
+          freellmapiKey: gateway.freellmapiKey || undefined,
+          providerKeys: gateway.providerKeys,
+        },
+      }),
+    });
+    if (res.ok) {
+      return (await res.json()) as GatewayLiveStatus;
+    }
+  } catch {
+    // Fallback when running on purely static host without /api
+  }
+  return {
+    ok: true,
+    mode: gateway.freellmapiUrl ? 'freellmapi-live' : 'keyless-or-sandbox',
+    freellmapiUrl: gateway.freellmapiUrl || null,
+    freellmapiReachable: false,
+    configuredProviders: Object.entries(gateway.providerKeys)
+      .filter(([, v]) => Boolean(v?.trim()))
+      .map(([k]) => k),
+    freellmapiModels: [],
+  };
+}
