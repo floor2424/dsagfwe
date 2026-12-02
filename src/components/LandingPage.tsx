@@ -24,6 +24,7 @@ interface LandingPageProps {
   user: UserAccount;
   models: ModelOption[];
   onStartChatting: (modelId?: string) => void;
+  onOpenNeo: () => void;
   onOpenEarnTokens: () => void;
   onOpenAuth: () => void;
   onOpenGateway: () => void;
@@ -33,6 +34,7 @@ export function LandingPage({
   user,
   models,
   onStartChatting,
+  onOpenNeo,
   onOpenEarnTokens,
   onOpenAuth,
   onOpenGateway,
@@ -91,6 +93,9 @@ export function LandingPage({
         </div>
 
         <nav className="landing-nav-links" aria-label="Primary navigation">
+          <button type="button" onClick={onOpenNeo} style={{ color: '#67e8f9', fontWeight: 700 }}>
+            Neo Agent
+          </button>
           <button type="button" onClick={scrollToDetails}>
             How It Works
           </button>

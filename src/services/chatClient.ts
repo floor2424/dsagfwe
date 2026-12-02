@@ -16,10 +16,14 @@ interface OutboundMessage {
   content: string | OutboundMessagePart[];
 }
 
-function formatMessagesForOpenAI(messages: Message[]): OutboundMessage[] {
+function formatMessagesForOpenAI(
+  messages: Message[],
+  customSystemPrompt?: string
+): OutboundMessage[] {
   const systemPrompt: OutboundMessage = {
     role: 'system',
     content:
+      customSystemPrompt ||
       'You are a helpful, accurate, and thoughtful AI assistant in AuraChat (powered by FreeLLMAPI). Format responses cleanly with Markdown and fenced code blocks when appropriate.',
   };
 
@@ -122,6 +126,7 @@ export async function streamChatCompletion(params: {
   upstreamModelId: string;
   messages: Message[];
   gateway: GatewaySettings;
+  customSystemPrompt?: string;
   signal?: AbortSignal;
   onDelta: (delta: string, realModelName?: string, realModelId?: string) => void;
 }): Promise<{
@@ -130,7 +135,10 @@ export async function streamChatCompletion(params: {
   routedVia: string;
   isDemoFallback: boolean;
 }> {
-  const outboundMessages = formatMessagesForOpenAI(params.messages);
+  const outboundMessages = formatMessagesForOpenAI(
+    params.messages,
+    params.customSystemPrompt
+  );
 
   // Direct browser mode (for local FreeLLMAPI on localhost:3001)
   if (params.gateway.directBrowserMode && params.gateway.freellmapiUrl.trim()) {

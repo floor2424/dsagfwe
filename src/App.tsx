@@ -14,6 +14,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Code2,
+  Compass,
   Copy,
   FileText,
   Gift,
@@ -44,6 +45,7 @@ import { EarnTokensModal } from './components/EarnTokensModal';
 import { GatewayModal } from './components/GatewayModal';
 import { LandingPage } from './components/LandingPage';
 import { MarkdownView } from './components/MarkdownView';
+import { NeoAssistantPage } from './components/NeoAssistantPage';
 import { fetchGatewayStatus, streamChatCompletion } from './services/chatClient';
 import {
   DEFAULT_MODELS,
@@ -104,9 +106,16 @@ function groupConversationsByDate(chats: Conversation[]) {
 }
 
 export function App() {
-  const [view, setView] = useState<'landing' | 'chat'>(() =>
-    window.location.hash === '#landing' ? 'landing' : 'chat'
-  );
+  const [view, setView] = useState<'landing' | 'chat' | 'neo'>(() => {
+    if (window.location.hash === '#landing') return 'landing';
+    if (window.location.hash === '#neo') return 'neo';
+    return 'chat';
+  });
+
+  const navigateTo = (nextView: 'landing' | 'chat' | 'neo') => {
+    window.location.hash = `#${nextView}`;
+    setView(nextView);
+  };
 
   const [user, setUser] = useState<UserAccount>(() => getOrInitActiveAccount());
   const [conversations, setConversations] = useState<Conversation[]>(() =>
@@ -549,6 +558,95 @@ export function App() {
 
   const gatewayOnline = Boolean(gatewayStatus?.ok);
 
+  const handleSpendNeoTokens = (cost: number, label: string): boolean => {
+    if (user.tokens < cost) {
+      setShowEarnModal(true);
+      showToast(
+        `Need ${cost} tokens for Neo. Watch a quick ad or take a survey!`
+      );
+      return false;
+    }
+    const updated: UserAccount = {
+      ...user,
+      tokens: user.tokens - cost,
+      ledger: [
+        {
+          id: `led-neo-${Date.now()}`,
+          label,
+          delta: -cost,
+          createdAt: Date.now(),
+          source: 'chat',
+        },
+        ...user.ledger,
+      ],
+    };
+    persistUser(updated);
+    return true;
+  };
+
+  if (view === 'neo') {
+    return (
+      <>
+        <NeoAssistantPage
+          user={user}
+          models={availableModels}
+          selectedModel={selectedModel}
+          onSelectModel={setSelectedModelId}
+          gateway={gateway}
+          onSpendTokens={handleSpendNeoTokens}
+          onOpenEarnTokens={() => setShowEarnModal(true)}
+          onNavigate={navigateTo}
+          onToast={showToast}
+        />
+
+        {showEarnModal && (
+          <EarnTokensModal
+            user={user}
+            onClose={() => setShowEarnModal(false)}
+            onCreditTokens={handleCreditTokens}
+          />
+        )}
+
+        {showAuthModal && (
+          <AuthModal
+            user={user}
+            conversations={conversations}
+            onClose={() => setShowAuthModal(false)}
+            onAuthenticated={(acc, imported) => {
+              setUser(acc);
+              setConversations(imported || loadConversations(acc.id));
+              setActiveChatId(null);
+            }}
+            onToast={showToast}
+          />
+        )}
+
+        {showGatewayModal && (
+          <GatewayModal
+            settings={gateway}
+            status={gatewayStatus}
+            models={availableModels}
+            onClose={() => setShowGatewayModal(false)}
+            onSave={(next, refreshed) => {
+              setGateway(next);
+              saveGatewaySettings(next);
+              setGatewayStatus(refreshed);
+              setShowGatewayModal(false);
+              showToast('FreeLLMAPI Gateway configuration saved');
+            }}
+          />
+        )}
+
+        {toast && (
+          <div className="toast-banner" role="status">
+            <Sparkles size={16} color="#fbbf24" />
+            <span>{toast}</span>
+          </div>
+        )}
+      </>
+    );
+  }
+
   if (view === 'landing') {
     return (
       <>
@@ -557,9 +655,9 @@ export function App() {
           models={availableModels}
           onStartChatting={(modelId) => {
             if (modelId) setSelectedModelId(modelId);
-            window.location.hash = '#chat';
-            setView('chat');
+            navigateTo('chat');
           }}
+          onOpenNeo={() => navigateTo('neo')}
           onOpenEarnTokens={() => setShowEarnModal(true)}
           onOpenAuth={() => setShowAuthModal(true)}
           onOpenGateway={() => setShowGatewayModal(true)}
@@ -844,18 +942,30 @@ export function App() {
               <Menu size={20} />
             </button>
             <h1 className="topbar-title">Chat</h1>
-            <button
-              type="button"
-              className="btn-ghost"
-              onClick={() => {
-                window.location.hash = '#landing';
-                setView('landing');
-              }}
-              title="View Ad-Funded AI Chat Info Page"
-            >
-              <Home size={14} />
-              <span>About / How It Works</span>
-            </button>
+
+            <nav className="page-mode-switcher" aria-label="Switch workspace">
+              <button type="button" className="mode-switch-btn active">
+                <MessageSquare size={14} />
+                <span>Chat</span>
+              </button>
+              <button
+                type="button"
+                id="open-neo-page-btn"
+                className="mode-switch-btn"
+                onClick={() => navigateTo('neo')}
+              >
+                <Compass size={14} />
+                <span>Neo Agent</span>
+              </button>
+              <button
+                type="button"
+                className="mode-switch-btn"
+                onClick={() => navigateTo('landing')}
+              >
+                <Home size={14} />
+                <span>About</span>
+              </button>
+            </nav>
           </div>
 
           <div className="topbar-right">

@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import { Check, Copy, Play } from 'lucide-react';
-import { CodePreviewRunner, getPreviewKind } from './CodePreviewRunner';
+import { getPreviewKind } from '../services/codePreviewUtils';
+import { CodePreviewRunner } from './CodePreviewRunner';
 
 function CodeBlock({ language, code }: { language: string; code: string }) {
   const [copied, setCopied] = useState(false);
