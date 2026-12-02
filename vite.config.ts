@@ -49,7 +49,7 @@ function createLocalApiMiddleware(env: Record<string, string | undefined>) {
         };
 
         const result = await executeRoutedChat({
-          model: body.model || 'opus-5',
+          model: body.model || 'nvidia/nemotron-3.5-super-vl:free',
           messages: body.messages || [],
           temperature: body.temperature,
           env: { ...process.env, ...env },
@@ -60,6 +60,7 @@ function createLocalApiMiddleware(env: Record<string, string | undefined>) {
         res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
         res.setHeader('Cache-Control', 'no-cache, no-transform');
         res.setHeader('Connection', 'keep-alive');
+        res.setHeader('X-Served-Model', result.servedModel);
         res.setHeader('X-Routed-Via', result.routedVia);
         res.setHeader('X-Fallback-Trail', result.fallbackTrail);
         res.setHeader('X-Demo-Fallback', String(result.isDemoFallback));

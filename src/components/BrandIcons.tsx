@@ -52,14 +52,28 @@ export function AuraPrismLogo({ size = 54 }: { size?: number }) {
 }
 
 export function ModelBrandBadge({ brand }: { brand: BrandKind }) {
-  if (brand === 'opus') {
+  if (brand === 'nvidia') {
+    return (
+      <svg width="24" height="24" viewBox="0 0 28 28" fill="none" aria-hidden="true">
+        <rect x="3" y="5" width="22" height="18" rx="5" fill="#76B900" fillOpacity="0.18" stroke="#84CC16" strokeWidth="1.6" />
+        <path
+          d="M8.5 18.5V9.5H11.1L15.8 15.6V9.5H18.3V18.5H15.8L11 12.3V18.5H8.5Z"
+          fill="#A3E635"
+        />
+      </svg>
+    );
+  }
+
+  if (brand === 'meta') {
     return (
       <svg width="24" height="24" viewBox="0 0 28 28" fill="none" aria-hidden="true">
         <path
-          d="M8.7 20.5L13.2 7.5H15.8L20.3 20.5H17.7L16.8 17.6H12.2L11.3 20.5H8.7ZM12.9 15.4H16.1L14.5 10.4L12.9 15.4Z"
-          fill="#FFFFFF"
+          d="M5.5 16.8C5.5 12.5 8.1 9.5 10.9 9.5C12.8 9.5 14.3 11 15.8 13.4C17.2 11 18.6 9.5 20.4 9.5C23 9.5 24.8 12.2 24.8 16.2C24.8 18.4 23.5 19.8 21.7 19.8C19.9 19.8 18.5 18.5 16.8 15.8L15.7 14C14.1 17 12.6 19.8 9.8 19.8C7.3 19.8 5.5 18.6 5.5 16.8Z"
+          stroke="#60A5FA"
+          strokeWidth="2.3"
+          strokeLinecap="round"
+          strokeLinejoin="round"
         />
-        <rect x="21.2" y="7.5" width="2.5" height="13" rx="1" fill="#C4B5FD" />
       </svg>
     );
   }
@@ -97,7 +111,7 @@ export function ModelBrandBadge({ brand }: { brand: BrandKind }) {
     );
   }
 
-  if (brand === 'gemma') {
+  if (brand === 'google') {
     return (
       <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true">
         <path
@@ -116,6 +130,33 @@ export function ModelBrandBadge({ brand }: { brand: BrandKind }) {
           d="M12 5.96C13.47 5.96 14.79 6.47 15.83 7.46L18.7 4.59C16.96 2.97 14.7 2 12 2C8.09 2 4.7 4.23 3.05 7.5L6.39 10.09C7.18 7.72 9.39 5.96 12 5.96Z"
           fill="#EA4335"
         />
+      </svg>
+    );
+  }
+
+  if (brand === 'baidu') {
+    return (
+      <svg width="24" height="24" viewBox="0 0 28 28" fill="none" aria-hidden="true">
+        <rect x="3.5" y="4.5" width="21" height="19" rx="5.5" fill="#2563EB" fillOpacity="0.22" stroke="#60A5FA" strokeWidth="1.6" />
+        <path
+          d="M9.5 9.2H18.5V11.5H12.2V12.9H17.6V15.1H12.2V16.6H18.7V18.9H9.5V9.2Z"
+          fill="#93C5FD"
+        />
+      </svg>
+    );
+  }
+
+  if (brand === 'mistral') {
+    return (
+      <svg width="24" height="24" viewBox="0 0 28 28" fill="none" aria-hidden="true">
+        <rect x="5" y="6" width="4" height="4" fill="#FDE047" />
+        <rect x="19" y="6" width="4" height="4" fill="#FDE047" />
+        <rect x="5" y="10" width="8" height="4" fill="#FB923C" />
+        <rect x="15" y="10" width="8" height="4" fill="#FB923C" />
+        <rect x="5" y="14" width="18" height="4" fill="#F97316" />
+        <rect x="5" y="18" width="4" height="4" fill="#EA580C" />
+        <rect x="12" y="18" width="4" height="4" fill="#EA580C" />
+        <rect x="19" y="18" width="4" height="4" fill="#EA580C" />
       </svg>
     );
   }

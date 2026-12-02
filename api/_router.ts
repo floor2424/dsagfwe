@@ -1,13 +1,14 @@
 /**
- * Serverless FreeLLMAPI Gateway & Multi-Provider Failover Router
+ * Serverless FreeLLMAPI Gateway & Real-Model Failover Router
  *
- * Runs with ZERO paid servers:
- * - Deploys free to Vercel Serverless Functions (`api/*.ts`) or Cloudflare Pages
- * - Runs in-process inside Vite (`npm run dev`)
- * - Connects directly to any `tashfeenahmed/freellmapi` instance (`FREELLMAPI_BASE_URL`)
- *   OR routes directly across free-tier LLM providers (Groq, Google Gemini, Cerebras,
- *   OpenRouter :free, Mistral, HuggingFace, plus keyless free gateways) with automatic
- *   429/5xx failover — just like FreeLLMAPI!
+ * Routes by REAL upstream model IDs (no fake alias names):
+ * - Connects to any `tashfeenahmed/freellmapi` instance (`FREELLMAPI_BASE_URL`) and
+ *   discovers its live `/v1/models?execution_status=ready` catalog
+ * - Or routes directly across configured free-tier providers (Groq, Google Gemini,
+ *   Cerebras, OpenRouter :free, Mistral, HuggingFace) using their real model IDs
+ * - Or serves real keyless free models out-of-the-box (`nvidia/nemotron-3.5-super-vl:free`,
+ *   `nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free`, `baidu/ernie-5.5-flash-preview:free`,
+ *   `nvidia/nemotron-3.5-lightning:free`) with automatic failover!
  */
 
 export interface ChatMessageContentPart {
@@ -21,13 +22,6 @@ export interface ChatMessage {
   content: string | ChatMessageContentPart[];
 }
 
-export interface GatewayOverride {
-  freellmapiUrl?: string;
-  freellmapiKey?: string;
-  providerKeys?: Partial<Record<ProviderId, string>>;
-  modelOverrides?: Record<string, string>;
-}
-
 export type ProviderId =
   | 'freellmapi'
   | 'groq'
@@ -39,6 +33,34 @@ export type ProviderId =
   | 'kilo_keyless'
   | 'ovh_keyless';
 
+export interface GatewayOverride {
+  freellmapiUrl?: string;
+  freellmapiKey?: string;
+  providerKeys?: Partial<Record<ProviderId, string>>;
+  modelOverrides?: Record<string, string>;
+}
+
+export type BrandKind =
+  | 'nvidia'
+  | 'meta'
+  | 'qwen'
+  | 'kimi'
+  | 'google'
+  | 'baidu'
+  | 'mistral'
+  | 'router';
+
+export interface ActiveModelDescriptor {
+  id: string;
+  name: string;
+  upstreamModelId: string;
+  providerLabel: string;
+  costPerMessage: number;
+  brand: BrandKind;
+  tagline: string;
+  supportsVision: boolean;
+}
+
 interface UpstreamCandidate {
   provider: ProviderId;
   label: string;
@@ -48,87 +70,119 @@ interface UpstreamCandidate {
   extraHeaders?: Record<string, string>;
 }
 
-const UI_MODEL_PROFILES: Record<
-  string,
+const KEYLESS_REAL_MODELS: ActiveModelDescriptor[] = [
   {
-    displayName: string;
-    freellmapiStrategy: string;
-    groq: string;
-    gemini: string;
-    openrouter: string;
-    cerebras: string;
-    mistral: string;
-    huggingface: string;
-    kilo: string;
-    ovh: string;
-  }
-> = {
-  'opus-5': {
-    displayName: 'Opus 5',
-    freellmapiStrategy: 'auto:smart',
-    groq: 'llama-3.3-70b-versatile',
-    gemini: 'gemini-2.5-flash',
-    openrouter: 'nousresearch/hermes-3-llama-3.1-405b:free',
-    cerebras: 'llama-3.3-70b',
-    mistral: 'mistral-large-latest',
-    huggingface: 'Qwen/Qwen2.5-72B-Instruct',
-    kilo: 'nvidia/nemotron-3-ultra-550b-a55b:free',
-    ovh: 'Meta-Llama-3_3-70B-Instruct',
+    id: 'nvidia/nemotron-3.5-super-vl:free',
+    name: 'Nemotron 3.5 Super VL',
+    upstreamModelId: 'nvidia/nemotron-3.5-super-vl:free',
+    providerLabel: 'NVIDIA',
+    costPerMessage: 12,
+    brand: 'nvidia',
+    tagline: 'Multimodal vision-language flagship & deep reasoning',
+    supportsVision: true,
   },
-  'qwen-4-8-27b': {
-    displayName: 'Qwen 4.8 27B',
-    freellmapiStrategy: 'auto:balanced',
-    groq: 'qwen/qwen3-32b',
-    gemini: 'gemini-2.5-flash',
-    openrouter: 'qwen/qwen3-32b:free',
-    cerebras: 'qwen-3-32b',
-    mistral: 'mistral-small-latest',
-    huggingface: 'Qwen/Qwen2.5-32B-Instruct',
-    kilo: 'nvidia/nemotron-3.5-super-vl:free',
-    ovh: 'Qwen2.5-32B-Instruct',
+  {
+    id: 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free',
+    name: 'Nemotron 3 Nano 30B',
+    upstreamModelId: 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free',
+    providerLabel: 'NVIDIA',
+    costPerMessage: 8,
+    brand: 'nvidia',
+    tagline: '30B MoE reasoning model for coding, math & analysis',
+    supportsVision: false,
   },
-  'kimi-k3-1': {
-    displayName: 'Kimi K3.1',
-    freellmapiStrategy: 'auto:smart',
-    groq: 'moonshotai/kimi-k2-instruct',
-    gemini: 'gemini-2.5-flash',
-    openrouter: 'moonshotai/kimi-k2:free',
-    cerebras: 'llama-3.3-70b',
-    mistral: 'codestral-latest',
-    huggingface: 'deepseek-ai/DeepSeek-R1-Distill-Qwen-32B',
-    kilo: 'kilo-auto/free',
-    ovh: 'Meta-Llama-3_3-70B-Instruct',
+  {
+    id: 'baidu/ernie-5.5-flash-preview:free',
+    name: 'ERNIE 5.5 Flash',
+    upstreamModelId: 'baidu/ernie-5.5-flash-preview:free',
+    providerLabel: 'Baidu',
+    costPerMessage: 6,
+    brand: 'baidu',
+    tagline: 'Fast, articulate multilingual writing & structured synthesis',
+    supportsVision: false,
   },
-  'gemma-4-12b': {
-    displayName: 'Gemma 4 12B',
-    freellmapiStrategy: 'auto:fast',
-    groq: 'gemma2-9b-it',
-    gemini: 'gemma-3-27b-it',
-    openrouter: 'google/gemma-3-12b-it:free',
-    cerebras: 'llama3.1-8b',
-    mistral: 'open-mistral-nemo',
-    huggingface: 'google/gemma-2-9b-it',
-    kilo: 'nvidia/nemotron-3.5-lightning:free',
-    ovh: 'Mistral-Nemo-Instruct-2407',
+  {
+    id: 'nvidia/nemotron-3.5-lightning:free',
+    name: 'Nemotron 3.5 Lightning',
+    upstreamModelId: 'nvidia/nemotron-3.5-lightning:free',
+    providerLabel: 'NVIDIA',
+    costPerMessage: 4,
+    brand: 'nvidia',
+    tagline: 'Low-latency everyday chat at the lowest token cost',
+    supportsVision: false,
   },
-  fusion: {
-    displayName: 'FreeLLM Fusion',
-    freellmapiStrategy: 'fusion',
-    groq: 'llama-3.3-70b-versatile',
-    gemini: 'gemini-2.5-flash',
-    openrouter: 'openrouter/free',
-    cerebras: 'llama-3.3-70b',
-    mistral: 'mistral-large-latest',
-    huggingface: 'Qwen/Qwen2.5-72B-Instruct',
-    kilo: 'kilo-auto/free',
-    ovh: 'Meta-Llama-3_3-70B-Instruct',
-  },
-};
+];
 
 function cleanBaseUrl(url: string): string {
   const trimmed = url.trim().replace(/\/+$/, '');
   if (!trimmed) return '';
   return trimmed.endsWith('/v1') ? trimmed : `${trimmed}/v1`;
+}
+
+function inferBrand(modelId: string): BrandKind {
+  const lower = modelId.toLowerCase();
+  if (lower.includes('nemotron') || lower.includes('nvidia')) return 'nvidia';
+  if (lower.includes('llama') || lower.includes('meta')) return 'meta';
+  if (lower.includes('qwen')) return 'qwen';
+  if (lower.includes('kimi') || lower.includes('moonshot')) return 'kimi';
+  if (lower.includes('gemini') || lower.includes('gemma') || lower.includes('google'))
+    return 'google';
+  if (lower.includes('ernie') || lower.includes('baidu')) return 'baidu';
+  if (lower.includes('mistral') || lower.includes('codestral')) return 'mistral';
+  return 'router';
+}
+
+function humanizeModelId(rawId: string): string {
+  const known: Record<string, string> = {
+    'nvidia/nemotron-3.5-super-vl:free': 'Nemotron 3.5 Super VL',
+    'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free': 'Nemotron 3 Nano 30B',
+    'baidu/ernie-5.5-flash-preview:free': 'ERNIE 5.5 Flash',
+    'nvidia/nemotron-3.5-lightning:free': 'Nemotron 3.5 Lightning',
+    'llama-3.3-70b-versatile': 'Llama 3.3 70B Versatile',
+    'llama-3.3-70b': 'Llama 3.3 70B',
+    'qwen/qwen3-32b': 'Qwen3 32B',
+    'qwen/qwen3-32b:free': 'Qwen3 32B',
+    'qwen-3-32b': 'Qwen3 32B',
+    'moonshotai/kimi-k2-instruct': 'Kimi K2 Instruct',
+    'moonshotai/kimi-k2:free': 'Kimi K2',
+    'gemini-2.5-flash': 'Gemini 2.5 Flash',
+    'gemini-2.5-pro': 'Gemini 2.5 Pro',
+    'gemma-3-27b-it': 'Gemma 3 27B IT',
+    'google/gemma-3-12b-it:free': 'Gemma 3 12B IT',
+    'gemma2-9b-it': 'Gemma 2 9B IT',
+    'mistral-large-latest': 'Mistral Large',
+    'mistral-small-latest': 'Mistral Small',
+    auto: 'FreeLLMAPI Auto Router',
+    fusion: 'FreeLLMAPI Fusion',
+  };
+  if (known[rawId]) return known[rawId];
+  const parts = rawId.replace(/:free$/i, '').split('/');
+  const leaf = parts[parts.length - 1] || rawId;
+  return leaf
+    .split(/[-_]+/)
+    .map((w) => {
+      if (/^\d+(\.\d+)?[bBkKmM]?$/.test(w)) return w.toUpperCase();
+      if (/^(vl|it|moe|omni|ai|llm|r1|v2|v3|k2)$/i.test(w)) return w.toUpperCase();
+      return w.charAt(0).toUpperCase() + w.slice(1);
+    })
+    .join(' ');
+}
+
+function estimateTokenCost(modelId: string, idx: number): number {
+  const lower = modelId.toLowerCase();
+  if (lower.includes('70b') || lower.includes('405b') || lower.includes('pro') || lower.includes('large') || lower.includes('super') || lower === 'fusion') {
+    return 12;
+  }
+  if (lower.includes('32b') || lower.includes('30b') || lower.includes('27b') || lower.includes('kimi')) {
+    return 8;
+  }
+  if (lower.includes('flash') && !lower.includes('lightning')) {
+    return 6;
+  }
+  if (lower.includes('8b') || lower.includes('9b') || lower.includes('12b') || lower.includes('lightning') || lower.includes('small')) {
+    return 4;
+  }
+  return [12, 8, 6, 4][idx % 4];
 }
 
 export function buildCandidates(
@@ -137,10 +191,12 @@ export function buildCandidates(
   override?: GatewayOverride
 ): UpstreamCandidate[] {
   const candidates: UpstreamCandidate[] = [];
-  const profile = UI_MODEL_PROFILES[requestedModel] ?? UI_MODEL_PROFILES['opus-5'];
-  const customMappedModel = override?.modelOverrides?.[requestedModel]?.trim();
+  const targetModel =
+    override?.modelOverrides?.[requestedModel]?.trim() ||
+    requestedModel ||
+    'nvidia/nemotron-3.5-super-vl:free';
 
-  // 1. Primary FreeLLMAPI Router (Env or user-configured URL)
+  // 1. Primary FreeLLMAPI Router (if configured)
   const freellmUrl = cleanBaseUrl(
     override?.freellmapiUrl || env.FREELLMAPI_BASE_URL || ''
   );
@@ -156,69 +212,87 @@ export function buildCandidates(
       label: 'FreeLLMAPI Router',
       baseUrl: freellmUrl,
       apiKey: freellmKey || undefined,
-      model:
-        customMappedModel ||
-        (UI_MODEL_PROFILES[requestedModel]
-          ? profile.freellmapiStrategy
-          : requestedModel || 'auto'),
+      model: targetModel,
     });
   }
 
-  // 2. Direct Free-Tier Provider Pool (Zero-server serverless mode!)
+  // 2. Direct Free-Tier Provider Pool (routes to matching provider first, then fails over)
   const groqKey = (override?.providerKeys?.groq || env.GROQ_API_KEY || '').trim();
-  if (groqKey) {
-    candidates.push({
-      provider: 'groq',
-      label: 'Groq Free Tier',
-      baseUrl: 'https://api.groq.com/openai/v1',
-      apiKey: groqKey,
-      model: customMappedModel || profile.groq,
-    });
-  }
-
   const geminiKey = (
     override?.providerKeys?.gemini ||
     env.GEMINI_API_KEY ||
     env.GOOGLE_API_KEY ||
     ''
   ).trim();
-  if (geminiKey) {
-    candidates.push({
-      provider: 'gemini',
-      label: 'Google AI Studio Free Tier',
-      baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai',
-      apiKey: geminiKey,
-      model: customMappedModel || profile.gemini,
-    });
-  }
-
   const cerebrasKey = (
     override?.providerKeys?.cerebras ||
     env.CEREBRAS_API_KEY ||
     ''
   ).trim();
-  if (cerebrasKey) {
-    candidates.push({
-      provider: 'cerebras',
-      label: 'Cerebras Free Tier',
-      baseUrl: 'https://api.cerebras.ai/v1',
-      apiKey: cerebrasKey,
-      model: customMappedModel || profile.cerebras,
-    });
-  }
-
   const openrouterKey = (
     override?.providerKeys?.openrouter ||
     env.OPENROUTER_API_KEY ||
     ''
   ).trim();
+  const mistralKey = (
+    override?.providerKeys?.mistral ||
+    env.MISTRAL_API_KEY ||
+    ''
+  ).trim();
+  const hfKey = (
+    override?.providerKeys?.huggingface ||
+    env.HF_TOKEN ||
+    env.HUGGINGFACE_API_KEY ||
+    ''
+  ).trim();
+
+  if (groqKey) {
+    const groqModels = [
+      'llama-3.3-70b-versatile',
+      'qwen/qwen3-32b',
+      'moonshotai/kimi-k2-instruct',
+      'gemma2-9b-it',
+    ];
+    candidates.push({
+      provider: 'groq',
+      label: 'Groq',
+      baseUrl: 'https://api.groq.com/openai/v1',
+      apiKey: groqKey,
+      model: groqModels.includes(targetModel) ? targetModel : 'llama-3.3-70b-versatile',
+    });
+  }
+
+  if (geminiKey) {
+    const geminiModels = ['gemini-2.5-flash', 'gemini-2.5-pro', 'gemma-3-27b-it'];
+    candidates.push({
+      provider: 'gemini',
+      label: 'Google AI Studio',
+      baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai',
+      apiKey: geminiKey,
+      model: geminiModels.includes(targetModel) ? targetModel : 'gemini-2.5-flash',
+    });
+  }
+
+  if (cerebrasKey) {
+    const cerebrasModels = ['llama-3.3-70b', 'qwen-3-32b', 'llama3.1-8b'];
+    candidates.push({
+      provider: 'cerebras',
+      label: 'Cerebras',
+      baseUrl: 'https://api.cerebras.ai/v1',
+      apiKey: cerebrasKey,
+      model: cerebrasModels.includes(targetModel) ? targetModel : 'llama-3.3-70b',
+    });
+  }
+
   if (openrouterKey) {
     candidates.push({
       provider: 'openrouter',
-      label: 'OpenRouter Free Pool',
+      label: 'OpenRouter',
       baseUrl: 'https://openrouter.ai/api/v1',
       apiKey: openrouterKey,
-      model: customMappedModel || profile.openrouter,
+      model: targetModel.includes(':free') || targetModel === 'openrouter/free'
+        ? targetModel
+        : 'openrouter/free',
       extraHeaders: {
         'HTTP-Referer': 'https://aurachat.app',
         'X-Title': 'AuraChat (FreeLLMAPI)',
@@ -226,50 +300,56 @@ export function buildCandidates(
     });
   }
 
-  const mistralKey = (
-    override?.providerKeys?.mistral ||
-    env.MISTRAL_API_KEY ||
-    ''
-  ).trim();
   if (mistralKey) {
+    const mistralModels = ['mistral-large-latest', 'mistral-small-latest', 'codestral-latest'];
     candidates.push({
       provider: 'mistral',
-      label: 'Mistral Free Tier',
+      label: 'Mistral',
       baseUrl: 'https://api.mistral.ai/v1',
       apiKey: mistralKey,
-      model: customMappedModel || profile.mistral,
+      model: mistralModels.includes(targetModel) ? targetModel : 'mistral-small-latest',
     });
   }
 
-  const hfKey = (
-    override?.providerKeys?.huggingface ||
-    env.HF_TOKEN ||
-    env.HUGGINGFACE_API_KEY ||
-    ''
-  ).trim();
   if (hfKey) {
     candidates.push({
       provider: 'huggingface',
-      label: 'HuggingFace Router',
+      label: 'HuggingFace',
       baseUrl: 'https://router.huggingface.co/v1',
       apiKey: hfKey,
-      model: customMappedModel || profile.huggingface,
+      model: targetModel.includes('/') && !targetModel.endsWith(':free')
+        ? targetModel
+        : 'Qwen/Qwen2.5-72B-Instruct',
     });
   }
 
-  // 3. Keyless Free Endpoints (from FreeLLMAPI's built-in keyless provider catalog: Kilo Gateway & OVH AI)
+  // 3. Keyless Free Endpoints (Kilo Gateway :free real models + automatic kilo-auto/free failover)
   if (env.DISABLE_KEYLESS_FALLBACK !== 'true') {
+    const kiloModel = targetModel.endsWith(':free') || targetModel === 'kilo-auto/free'
+      ? targetModel
+      : 'nvidia/nemotron-3.5-super-vl:free';
+
     candidates.push({
       provider: 'kilo_keyless',
       label: 'Kilo Keyless Free Gateway',
       baseUrl: 'https://api.kilo.ai/api/gateway/v1',
-      model: customMappedModel || profile.kilo,
+      model: kiloModel,
     });
+
+    if (kiloModel !== 'kilo-auto/free') {
+      candidates.push({
+        provider: 'kilo_keyless',
+        label: 'Kilo Keyless Auto Failover',
+        baseUrl: 'https://api.kilo.ai/api/gateway/v1',
+        model: 'kilo-auto/free',
+      });
+    }
+
     candidates.push({
       provider: 'ovh_keyless',
       label: 'OVH Keyless Free Tier',
       baseUrl: 'https://oai.endpoints.kepler.ai.cloud.ovh.net/v1',
-      model: profile.ovh,
+      model: 'Meta-Llama-3_3-70B-Instruct',
     });
   }
 
@@ -291,88 +371,18 @@ function extractLastUserPrompt(messages: ChatMessage[]): string {
   return '';
 }
 
-export function buildInteractiveDemoReply(
+export function buildOfflineFallbackReply(
   requestedModel: string,
   messages: ChatMessage[],
   trail: string[]
 ): string {
-  const profile = UI_MODEL_PROFILES[requestedModel] ?? UI_MODEL_PROFILES['opus-5'];
+  const realName = humanizeModelId(requestedModel);
   const prompt = extractLastUserPrompt(messages).trim();
-  const lower = prompt.toLowerCase();
-
-  const gatewayNote =
-    `\n\n---\n*⚡ **FreeLLMAPI Sandbox Preview (${profile.displayName})**: Outbound upstream calls were not reachable yet (${trail.length ? trail.join(' → ') : 'no upstream configured'}). Click **FreeLLMAPI Gateway** in the bottom-left sidebar to paste a free Groq / Gemini / OpenRouter key or connect your FreeLLMAPI URL for live 87-provider inference!*`;
-
-  if (lower.includes('quantum')) {
-    return (
-      `### Quantum Computing — Explained Simply\n\n` +
-      `Classical computers process information in **bits** (\`0\` or \`1\`). Quantum computers use **qubits**, which leverage two foundational quantum phenomena:\n\n` +
-      `1. **Superposition** — A qubit can represent a linear combination of \`0\` and \`1\` simultaneously until measured, allowing $2^n$ states to evolve in parallel.\n` +
-      `2. **Entanglement** — Qubits become correlated so measuring one immediately informs the state of its partner, enabling massive interference-based speedups.\n` +
-      `3. **Quantum Interference** — Algorithms amplify the probability of correct answers while canceling out wrong paths (as in Shor's factoring and Grover's search algorithms).` +
-      gatewayNote
-    );
-  }
-
-  if (lower.includes('code') || lower.includes('python') || lower.includes('function') || lower.includes('react') || lower.includes('typescript')) {
-    return (
-      `Here is a clean, production-ready example tailored to your request:\n\n` +
-      '```python\n' +
-      'from dataclasses import dataclass\n' +
-      'from typing import Iterable\n\n' +
-      '@dataclass(frozen=True)\n' +
-      'class TokenSummary:\n' +
-      '    count: int\n' +
-      '    mean: float\n' +
-      '    peak: float\n\n' +
-      'def summarize_metrics(values: Iterable[float]) -> TokenSummary:\n' +
-      '    nums = [float(v) for v in values]\n' +
-      '    if not nums:\n' +
-      '        return TokenSummary(count=0, mean=0.0, peak=0.0)\n' +
-      '    return TokenSummary(\n' +
-      '        count=len(nums),\n' +
-      '        mean=round(sum(nums) / len(nums), 2),\n' +
-      '        peak=max(nums),\n' +
-      '    )\n\n' +
-      'print(summarize_metrics([12.5, 18.0, 24.5, 9.0]))\n' +
-      '```\n\n' +
-      `**Why this pattern works well:**\n` +
-      `- Uses an immutable \`@dataclass(frozen=True)\` for predictable state\n` +
-      `- Safely handles empty iterables without raising \`ZeroDivisionError\`` +
-      gatewayNote
-    );
-  }
-
-  if (lower.includes('blog') || lower.includes('marketing')) {
-    return (
-      `### Why Ad-Funded AI Is Unlocking Frontier Models for Everyone\n\n` +
-      `For years, accessing top-tier reasoning and coding models meant juggling $20/month subscriptions across multiple labs. **Ad-funded token routing changes the equation:**\n\n` +
-      `- **Zero subscription wall** — Watch a short sponsor clip or answer a 30-second pulse survey to top up tokens on demand.\n` +
-      `- **Multi-model freedom** — Switch seamlessly between **Opus 5** for deep synthesis, **Qwen 4.8 27B** for multilingual reasoning, **Kimi K3.1** for long-context code, and **Gemma 4 12B** for fast everyday answers.\n` +
-      `- **Resilient FreeLLMAPI routing** — Automatic provider failover keeps chats fast and available around the clock.` +
-      gatewayNote
-    );
-  }
-
-  if (lower.includes('analyze') || lower.includes('data')) {
-    return (
-      `### Structured Analysis Framework\n\n` +
-      `Here is a crisp breakdown of how to evaluate your dataset for actionable signal:\n\n` +
-      `- **1. Distribution & Outliers**: Inspect median vs. mean skew (p50 vs. p95) before fitting any trend lines.\n` +
-      `- **2. Cohort Retention**: Group activity by acquisition week to separate organic habit loops from one-off spikes.\n` +
-      `- **3. Unit Economics**: Track token cost per completed task alongside ad/survey reward yield to maintain sustainable margins.\n\n` +
-      `Drop a \`.csv\` or \`.json\` file using the **paperclip icon** below and I'll analyze the exact rows for you!` +
-      gatewayNote
-    );
-  }
-
   return (
-    `### ${profile.displayName} Response\n\n` +
-    `You asked: *"${prompt.slice(0, 180)}${prompt.length > 180 ? '...' : ''}"*\n\n` +
-    `Here is a clear, structured breakdown:\n\n` +
-    `- **Core Takeaway**: Breaking the goal into modular, testable milestones lets you iterate quickly without upfront infrastructure overhead.\n` +
-    `- **Recommended Next Step**: Try attaching code/data files with the paperclip icon, switching models in the top bar to compare token costs, or opening **FreeLLMAPI Gateway** in the sidebar to link live upstream free-tier keys.` +
-    gatewayNote
+    `### ${realName} — Offline Notice\n\n` +
+    `All upstream endpoints were temporarily unreachable (${trail.join(' → ') || 'network offline'}).\n\n` +
+    `Your prompt was: *"${prompt.slice(0, 160)}${prompt.length > 160 ? '...' : ''}"*\n\n` +
+    `Open **FreeLLMAPI Gateway** in the bottom-left sidebar to connect your FreeLLMAPI router URL or add a free Groq / Google Gemini / OpenRouter API key.`
   );
 }
 
@@ -384,6 +394,7 @@ export async function executeRoutedChat(params: {
   override?: GatewayOverride;
 }): Promise<{
   stream: ReadableStream<Uint8Array>;
+  servedModel: string;
   routedVia: string;
   fallbackTrail: string;
   isDemoFallback: boolean;
@@ -393,7 +404,7 @@ export async function executeRoutedChat(params: {
 
   for (const candidate of candidates) {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 16000);
+    const timer = setTimeout(() => controller.abort(), 18000);
     try {
       const headers: Record<string, string> = {
         'Content-Type': 'application/json',
@@ -426,13 +437,14 @@ export async function executeRoutedChat(params: {
           upstreamRes.headers.get('x-fallback-trail') || trail.join(',');
         return {
           stream: upstreamRes.body,
+          servedModel: resolvedSubModel,
           routedVia: upstreamRouted,
           fallbackTrail: upstreamTrail,
           isDemoFallback: false,
         };
       }
 
-      trail.push(`${candidate.provider}:http_${upstreamRes.status}`);
+      trail.push(`${candidate.provider}(${candidate.model}):http_${upstreamRes.status}`);
     } catch (err) {
       clearTimeout(timer);
       const reason = err instanceof Error ? err.name || 'network_err' : 'error';
@@ -440,23 +452,17 @@ export async function executeRoutedChat(params: {
     }
   }
 
-  // Graceful SSE stream fallback so the UI always streams smoothly even offline
-  const replyText = buildInteractiveDemoReply(params.model, params.messages, trail);
+  const replyText = buildOfflineFallbackReply(params.model, params.messages, trail);
   const encoder = new TextEncoder();
-  const words = replyText.split(/(?= )/);
-
   const demoStream = new ReadableStream<Uint8Array>({
-    async start(controller) {
-      for (let i = 0; i < words.length; i += 2) {
-        const chunkText = words.slice(i, i + 2).join('');
-        const payload = JSON.stringify({
-          id: `chatcmpl-demo-${Date.now()}`,
-          object: 'chat.completion.chunk',
-          choices: [{ index: 0, delta: { content: chunkText }, finish_reason: null }],
-        });
-        controller.enqueue(encoder.encode(`data: ${payload}\n\n`));
-        await new Promise((r) => setTimeout(r, 18));
-      }
+    start(controller) {
+      const payload = JSON.stringify({
+        id: `chatcmpl-offline-${Date.now()}`,
+        object: 'chat.completion.chunk',
+        model: params.model,
+        choices: [{ index: 0, delta: { content: replyText }, finish_reason: 'stop' }],
+      });
+      controller.enqueue(encoder.encode(`data: ${payload}\n\n`));
       controller.enqueue(encoder.encode('data: [DONE]\n\n'));
       controller.close();
     },
@@ -464,7 +470,8 @@ export async function executeRoutedChat(params: {
 
   return {
     stream: demoStream,
-    routedVia: 'sandbox/demo-preview',
+    servedModel: params.model,
+    routedVia: 'offline/fallback',
     fallbackTrail: trail.join(','),
     isDemoFallback: true,
   };
@@ -515,16 +522,129 @@ export async function getGatewayStatus(
     }
   }
 
+  // Build real active model cards from connected FreeLLMAPI catalog, configured provider keys, or live keyless pool!
+  let activeModels: ActiveModelDescriptor[] = [];
+
+  if (freellmapiReachable && freellmapiModels.length > 0) {
+    const nonRouterRows = freellmapiModels.filter(
+      (m) => !m.id.startsWith('auto') && m.id !== 'fusion' && !m.id.startsWith('claude-')
+    );
+    const picked = (nonRouterRows.length > 0 ? nonRouterRows : freellmapiModels).slice(0, 8);
+    activeModels = picked.map((m, idx) => ({
+      id: m.id,
+      name: humanizeModelId(m.id),
+      upstreamModelId: m.id,
+      providerLabel: m.owned_by || 'FreeLLMAPI',
+      costPerMessage: estimateTokenCost(m.id, idx),
+      brand: inferBrand(m.id),
+      tagline: `Live via FreeLLMAPI (${m.owned_by || 'ready'})`,
+      supportsVision: /vl|vision|gemini|gpt-4|gemma-3/i.test(m.id),
+    }));
+  } else if (configuredProviders.length > 0) {
+    if (configuredProviders.includes('groq')) {
+      activeModels.push(
+        {
+          id: 'llama-3.3-70b-versatile',
+          name: 'Llama 3.3 70B Versatile',
+          upstreamModelId: 'llama-3.3-70b-versatile',
+          providerLabel: 'Groq',
+          costPerMessage: 12,
+          brand: 'meta',
+          tagline: 'Meta flagship 70B model running at ultra-high speed on Groq',
+          supportsVision: false,
+        },
+        {
+          id: 'qwen/qwen3-32b',
+          name: 'Qwen3 32B',
+          upstreamModelId: 'qwen/qwen3-32b',
+          providerLabel: 'Groq',
+          costPerMessage: 8,
+          brand: 'qwen',
+          tagline: 'Alibaba Qwen3 32B hybrid reasoning & coding model',
+          supportsVision: false,
+        },
+        {
+          id: 'moonshotai/kimi-k2-instruct',
+          name: 'Kimi K2 Instruct',
+          upstreamModelId: 'moonshotai/kimi-k2-instruct',
+          providerLabel: 'Groq',
+          costPerMessage: 8,
+          brand: 'kimi',
+          tagline: 'Moonshot Kimi K2 agentic coding & long-context model',
+          supportsVision: false,
+        }
+      );
+    }
+    if (configuredProviders.includes('gemini')) {
+      activeModels.push(
+        {
+          id: 'gemini-2.5-flash',
+          name: 'Gemini 2.5 Flash',
+          upstreamModelId: 'gemini-2.5-flash',
+          providerLabel: 'Google',
+          costPerMessage: 6,
+          brand: 'google',
+          tagline: 'Google multimodal reasoning & vision model',
+          supportsVision: true,
+        },
+        {
+          id: 'gemma-3-27b-it',
+          name: 'Gemma 3 27B IT',
+          upstreamModelId: 'gemma-3-27b-it',
+          providerLabel: 'Google',
+          costPerMessage: 4,
+          brand: 'google',
+          tagline: 'Google open-weights Gemma 3 27B instruction-tuned model',
+          supportsVision: true,
+        }
+      );
+    }
+    if (configuredProviders.includes('cerebras') && activeModels.length < 4) {
+      activeModels.push({
+        id: 'llama-3.3-70b',
+        name: 'Llama 3.3 70B',
+        upstreamModelId: 'llama-3.3-70b',
+        providerLabel: 'Cerebras',
+        costPerMessage: 10,
+        brand: 'meta',
+        tagline: 'Wafer-scale Llama 3.3 70B inference on Cerebras',
+        supportsVision: false,
+      });
+    }
+    if (configuredProviders.includes('mistral') && activeModels.length < 4) {
+      activeModels.push({
+        id: 'mistral-small-latest',
+        name: 'Mistral Small',
+        upstreamModelId: 'mistral-small-latest',
+        providerLabel: 'Mistral',
+        costPerMessage: 6,
+        brand: 'mistral',
+        tagline: 'Mistral fast multilingual & coding assistant',
+        supportsVision: false,
+      });
+    }
+    // Fill remaining slots up to at least 4 with live keyless models so user always has 4+ real choices
+    for (const km of KEYLESS_REAL_MODELS) {
+      if (activeModels.length >= 6) break;
+      if (!activeModels.some((m) => m.id === km.id)) {
+        activeModels.push(km);
+      }
+    }
+  } else {
+    activeModels = KEYLESS_REAL_MODELS;
+  }
+
   return {
     ok: true,
     mode: freellmapiReachable
       ? 'freellmapi-live'
       : configuredProviders.length > 0
         ? 'serverless-pool'
-        : 'keyless-or-sandbox',
+        : 'keyless-live',
     freellmapiUrl: freellmUrl || null,
     freellmapiReachable,
     configuredProviders,
+    activeModels,
     freellmapiModels,
   };
 }

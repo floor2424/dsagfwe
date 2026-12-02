@@ -44,7 +44,7 @@ export default async function handler(req: Request): Promise<Response> {
         : {};
 
     const result = await executeRoutedChat({
-      model: body.model || 'opus-5',
+      model: body.model || 'nvidia/nemotron-3.5-super-vl:free',
       messages: body.messages,
       temperature: body.temperature,
       env,
@@ -57,10 +57,12 @@ export default async function handler(req: Request): Promise<Response> {
         'Content-Type': 'text/event-stream; charset=utf-8',
         'Cache-Control': 'no-cache, no-transform',
         Connection: 'keep-alive',
+        'X-Served-Model': result.servedModel,
         'X-Routed-Via': result.routedVia,
         'X-Fallback-Trail': result.fallbackTrail,
         'X-Demo-Fallback': String(result.isDemoFallback),
-        'Access-Control-expose-headers': 'X-Routed-Via, X-Fallback-Trail, X-Demo-Fallback',
+        'Access-Control-Expose-Headers':
+          'X-Served-Model, X-Routed-Via, X-Fallback-Trail, X-Demo-Fallback',
       },
     });
   } catch (err) {

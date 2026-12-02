@@ -321,21 +321,21 @@ export function GatewayModal({
                 color: 'var(--text-secondary)',
               }}
             >
-              Override which FreeLLMAPI model ID or routing strategy (e.g.{' '}
-              <code>auto:smart</code>, <code>auto:fast</code>, <code>fusion</code>,{' '}
-              <code>gemini-2.5-flash</code>) backs each UI model card:
+              Each card shows and calls its real upstream model ID directly. You can optionally override any card with another FreeLLMAPI model ID (e.g.{' '}
+              <code>llama-3.3-70b-versatile</code>, <code>gemini-2.5-flash</code>,{' '}
+              <code>qwen/qwen3-32b</code>, or <code>fusion</code>):
             </p>
             {models.map((m) => (
               <div key={m.id} className="form-field">
                 <label htmlFor={`map-${m.id}`}>
-                  {m.name} ({m.costPerMessage} tokens/msg) — Default:{' '}
-                  <code>{m.freellmapiRoute}</code>
+                  {m.name} ({m.costPerMessage} tokens/msg) — Upstream ID:{' '}
+                  <code>{m.upstreamModelId}</code>
                 </label>
                 <input
                   id={`map-${m.id}`}
                   type="text"
                   className="form-input"
-                  placeholder={m.freellmapiRoute}
+                  placeholder={m.upstreamModelId}
                   value={draft.modelOverrides[m.id] || ''}
                   onChange={(e) =>
                     setDraft({

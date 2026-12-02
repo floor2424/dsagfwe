@@ -1,3 +1,4 @@
+import { DEFAULT_MODELS, formatRealModelName } from './models';
 import type {
   GatewayLiveStatus,
   GatewaySettings,
@@ -63,12 +64,13 @@ function formatMessagesForOpenAI(messages: Message[]): OutboundMessage[] {
 
 async function consumeSseStream(
   body: ReadableStream<Uint8Array>,
-  onDelta: (delta: string) => void,
+  onDelta: (delta: string, chunkModelId?: string) => void,
   signal?: AbortSignal
-): Promise<void> {
+): Promise<string | undefined> {
   const reader = body.getReader();
   const decoder = new TextDecoder();
   let buffer = '';
+  let detectedStreamModel: string | undefined;
 
   try {
     while (true) {
@@ -87,18 +89,22 @@ async function consumeSseStream(
         const line = rawLine.trim();
         if (!line || !line.startsWith('data:')) continue;
         const payload = line.slice(5).trim();
-        if (payload === '[DONE]') return;
+        if (payload === '[DONE]') return detectedStreamModel;
         try {
           const parsed = JSON.parse(payload) as {
+            model?: string;
             choices?: Array<{
-              delta?: { content?: string; reasoning_content?: string };
+              delta?: { content?: string };
               message?: { content?: string };
             }>;
           };
+          if (parsed.model && !detectedStreamModel) {
+            detectedStreamModel = parsed.model;
+          }
           const choice = parsed.choices?.[0];
           const text = choice?.delta?.content ?? choice?.message?.content ?? '';
           if (text) {
-            onDelta(text);
+            onDelta(text, detectedStreamModel);
           }
         } catch {
           // Ignore non-JSON keepalive frames
@@ -108,19 +114,25 @@ async function consumeSseStream(
   } finally {
     reader.releaseLock();
   }
+  return detectedStreamModel;
 }
 
 export async function streamChatCompletion(params: {
   modelId: string;
-  freellmapiRoute: string;
+  upstreamModelId: string;
   messages: Message[];
   gateway: GatewaySettings;
   signal?: AbortSignal;
-  onDelta: (delta: string) => void;
-}): Promise<{ routedVia: string; isDemoFallback: boolean }> {
+  onDelta: (delta: string, realModelName?: string, realModelId?: string) => void;
+}): Promise<{
+  servedModelId: string;
+  servedModelName: string;
+  routedVia: string;
+  isDemoFallback: boolean;
+}> {
   const outboundMessages = formatMessagesForOpenAI(params.messages);
 
-  // Direct browser mode (for pure static hosting like GitHub Pages pointing straight at localhost:3001 or CORS-enabled FreeLLMAPI)
+  // Direct browser mode (for local FreeLLMAPI on localhost:3001)
   if (params.gateway.directBrowserMode && params.gateway.freellmapiUrl.trim()) {
     const cleanBase = params.gateway.freellmapiUrl
       .trim()
@@ -128,7 +140,7 @@ export async function streamChatCompletion(params: {
     const v1Base = cleanBase.endsWith('/v1') ? cleanBase : `${cleanBase}/v1`;
     const targetModel =
       params.gateway.modelOverrides[params.modelId]?.trim() ||
-      params.freellmapiRoute ||
+      params.upstreamModelId ||
       'auto';
 
     const headers: Record<string, string> = {
@@ -155,16 +167,29 @@ export async function streamChatCompletion(params: {
 
     const routedVia =
       res.headers.get('x-routed-via') || `freellmapi/${targetModel}`;
-    await consumeSseStream(res.body, params.onDelta, params.signal);
-    return { routedVia, isDemoFallback: false };
+    const chunkModel = await consumeSseStream(
+      res.body,
+      (delta, streamMod) => {
+        const effectiveId = streamMod || targetModel;
+        params.onDelta(delta, formatRealModelName(effectiveId), effectiveId);
+      },
+      params.signal
+    );
+    const finalModelId = chunkModel || targetModel;
+    return {
+      servedModelId: finalModelId,
+      servedModelName: formatRealModelName(finalModelId),
+      routedVia,
+      isDemoFallback: false,
+    };
   }
 
-  // Default: Serverless /api/chat (works on Vercel Free Tier, Cloudflare Pages, and local Vite dev!)
+  // Serverless /api/chat
   const res = await fetch('/api/chat', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
-      model: params.modelId,
+      model: params.upstreamModelId,
       messages: outboundMessages,
       gatewayOverride: {
         freellmapiUrl: params.gateway.freellmapiUrl || undefined,
@@ -180,11 +205,27 @@ export async function streamChatCompletion(params: {
     throw new Error(`Chat gateway returned HTTP ${res.status}`);
   }
 
-  const routedVia = res.headers.get('X-Routed-Via') || params.freellmapiRoute;
+  const headerServedModel =
+    res.headers.get('X-Served-Model') || params.upstreamModelId;
+  const routedVia = res.headers.get('X-Routed-Via') || headerServedModel;
   const isDemoFallback = res.headers.get('X-Demo-Fallback') === 'true';
 
-  await consumeSseStream(res.body, params.onDelta, params.signal);
-  return { routedVia, isDemoFallback };
+  const chunkModel = await consumeSseStream(
+    res.body,
+    (delta, streamMod) => {
+      const effectiveId = streamMod || headerServedModel;
+      params.onDelta(delta, formatRealModelName(effectiveId), effectiveId);
+    },
+    params.signal
+  );
+
+  const finalModelId = chunkModel || headerServedModel;
+  return {
+    servedModelId: finalModelId,
+    servedModelName: formatRealModelName(finalModelId),
+    routedVia,
+    isDemoFallback,
+  };
 }
 
 export async function fetchGatewayStatus(
@@ -206,16 +247,17 @@ export async function fetchGatewayStatus(
       return (await res.json()) as GatewayLiveStatus;
     }
   } catch {
-    // Fallback when running on purely static host without /api
+    // Fallback when running on static host without /api
   }
   return {
     ok: true,
-    mode: gateway.freellmapiUrl ? 'freellmapi-live' : 'keyless-or-sandbox',
+    mode: gateway.freellmapiUrl ? 'freellmapi-live' : 'keyless-live',
     freellmapiUrl: gateway.freellmapiUrl || null,
     freellmapiReachable: false,
     configuredProviders: Object.entries(gateway.providerKeys)
       .filter(([, v]) => Boolean(v?.trim()))
       .map(([k]) => k),
+    activeModels: DEFAULT_MODELS,
     freellmapiModels: [],
   };
 }

@@ -150,9 +150,12 @@ export function LandingPage({
           </h1>
 
           <p className="hero-subtitle">
-            Chat with top AI models like Opus 5, Qwen 4.8 27B, Kimi K3.1, and
-            Gemma 4 12B. Watch ads or complete surveys to earn tokens, then use
-            them to chat.
+            Chat with real AI models like{' '}
+            {models
+              .slice(0, 4)
+              .map((m) => m.name)
+              .join(', ')}
+            . Watch ads or complete surveys to earn tokens, then use them to chat.
           </p>
 
           <div className="hero-cta-row">
@@ -290,7 +293,18 @@ export function LandingPage({
                 </span>
               </div>
               <div>
-                <h3 style={{ margin: '4px 0 4px', fontSize: '16px' }}>{m.name}</h3>
+                <h3 style={{ margin: '4px 0 2px', fontSize: '16px' }}>{m.name}</h3>
+                <div
+                  style={{
+                    fontFamily: 'var(--font-mono)',
+                    fontSize: '11px',
+                    color: 'var(--violet-400)',
+                    marginBottom: '6px',
+                    wordBreak: 'break-all',
+                  }}
+                >
+                  {m.upstreamModelId}
+                </div>
                 <p style={{ margin: 0, fontSize: '13px', color: 'var(--text-secondary)' }}>
                   {m.tagline}
                 </p>

@@ -1,9 +1,9 @@
 import type { Conversation, GatewaySettings, UserAccount } from '../types';
 
-const ACCOUNTS_KEY = 'aurachat_accounts_v1';
-const ACTIVE_USER_ID_KEY = 'aurachat_active_user_v1';
-const CHATS_PREFIX = 'aurachat_chats_v1_';
-const GATEWAY_KEY = 'aurachat_gateway_v1';
+const ACCOUNTS_KEY = 'aurachat_accounts_v2';
+const ACTIVE_USER_ID_KEY = 'aurachat_active_user_v2';
+const CHATS_PREFIX = 'aurachat_chats_v2_';
+const GATEWAY_KEY = 'aurachat_gateway_v2';
 
 export const STARTER_TOKENS = 1250;
 
@@ -15,7 +15,6 @@ async function sha256Hex(input: string): Promise<string> {
       .map((b) => b.toString(16).padStart(2, '0'))
       .join('');
   }
-  // Fallback deterministic hash for non-secure contexts
   let hash = 5381;
   for (let i = 0; i < input.length; i++) {
     hash = (hash * 33) ^ input.charCodeAt(i);
@@ -24,9 +23,7 @@ async function sha256Hex(input: string): Promise<string> {
 }
 
 /**
- * Seeds the initial sidebar conversations matching the reference UI screenshot
- * ("Explain quantum computing", "Write a marketing plan", "Python data analysis help",
- * "Summarize this article", "Compare AI models") so new users can explore right away.
+ * Seeds starter sidebar conversations using real upstream model names & IDs.
  */
 export function createSeedConversations(): Conversation[] {
   const now = Date.now();
@@ -41,7 +38,7 @@ export function createSeedConversations(): Conversation[] {
       updatedAt: now - 2 * hour,
       favorite: true,
       archived: false,
-      modelId: 'opus-5',
+      modelId: 'nvidia/nemotron-3.5-super-vl:free',
       messages: [
         {
           id: 'm-q1',
@@ -52,9 +49,10 @@ export function createSeedConversations(): Conversation[] {
         {
           id: 'm-q2',
           role: 'assistant',
-          modelId: 'opus-5',
-          modelName: 'Opus 5',
-          routedVia: 'freellmapi/auto:smart',
+          modelId: 'nvidia/nemotron-3.5-super-vl:free',
+          modelName: 'Nemotron 3.5 Super VL',
+          servedModelId: 'nvidia/nemotron-3.5-super-vl:free',
+          routedVia: 'kilo_keyless/nvidia/nemotron-3.5-super-vl:free',
           tokenCost: 12,
           createdAt: now - 2 * hour + 3000,
           content:
@@ -74,7 +72,7 @@ export function createSeedConversations(): Conversation[] {
       updatedAt: now - 4 * hour,
       favorite: false,
       archived: false,
-      modelId: 'qwen-4-8-27b',
+      modelId: 'baidu/ernie-5.5-flash-preview:free',
       messages: [
         {
           id: 'm-m1',
@@ -85,15 +83,16 @@ export function createSeedConversations(): Conversation[] {
         {
           id: 'm-m2',
           role: 'assistant',
-          modelId: 'qwen-4-8-27b',
-          modelName: 'Qwen 4.8 27B',
-          routedVia: 'freellmapi/qwen3-32b',
+          modelId: 'baidu/ernie-5.5-flash-preview:free',
+          modelName: 'ERNIE 5.5 Flash',
+          servedModelId: 'baidu/ernie-5.5-flash-preview:free',
+          routedVia: 'kilo_keyless/baidu/ernie-5.5-flash-preview:free',
           tokenCost: 6,
           createdAt: now - 4 * hour + 2500,
           content:
             `### 30-Day Launch Plan — Ad-Funded AI Chat\n\n` +
             `1. **Week 1 (Community Seeding)**: Launch with 1,250 free starter tokens on Product Hunt, Hacker News, and Reddit \`r/LocalLLaMA\`.\n` +
-            `2. **Week 2 (Creator Demos)**: Publish short side-by-side comparisons showing Opus 5, Qwen 4.8 27B, Kimi K3.1, and Gemma 4 12B answering real coding prompts for $0.\n` +
+            `2. **Week 2 (Creator Demos)**: Publish short side-by-side comparisons showing real free-tier models like Nemotron 3.5 Super VL, Llama 3.3 70B, Qwen3 32B, and Gemini 2.5 Flash answering coding prompts for $0.\n` +
             `3. **Week 3 (Referral Flywheel)**: Reward invite codes with +150 bonus tokens per friend.\n` +
             `4. **Week 4 (Sponsor Direct Deals)**: Pair developer-tool sponsors with high-intent coding sessions for higher eCPM token yields.`,
         },
@@ -106,7 +105,7 @@ export function createSeedConversations(): Conversation[] {
       updatedAt: now - 6 * hour,
       favorite: false,
       archived: false,
-      modelId: 'kimi-k3-1',
+      modelId: 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free',
       messages: [
         {
           id: 'm-p1',
@@ -117,10 +116,11 @@ export function createSeedConversations(): Conversation[] {
         {
           id: 'm-p2',
           role: 'assistant',
-          modelId: 'kimi-k3-1',
-          modelName: 'Kimi K3.1',
-          routedVia: 'freellmapi/kimi-k2-instruct',
-          tokenCost: 6,
+          modelId: 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free',
+          modelName: 'Nemotron 3 Nano 30B',
+          servedModelId: 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free',
+          routedVia: 'kilo_keyless/nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free',
+          tokenCost: 8,
           createdAt: now - 6 * hour + 2000,
           content:
             `Use \`pandas\` with \`resample('D')\` and \`.rolling(7)\`:\n\n` +
@@ -146,7 +146,7 @@ export function createSeedConversations(): Conversation[] {
       updatedAt: yesterday,
       favorite: false,
       archived: false,
-      modelId: 'gemma-4-12b',
+      modelId: 'nvidia/nemotron-3.5-lightning:free',
       messages: [
         {
           id: 'm-s1',
@@ -157,16 +157,16 @@ export function createSeedConversations(): Conversation[] {
         {
           id: 'm-s2',
           role: 'assistant',
-          modelId: 'gemma-4-12b',
-          modelName: 'Gemma 4 12B',
-          routedVia: 'freellmapi/gemma-3-27b-it',
+          modelId: 'nvidia/nemotron-3.5-lightning:free',
+          modelName: 'Nemotron 3.5 Lightning',
+          servedModelId: 'nvidia/nemotron-3.5-lightning:free',
+          routedVia: 'kilo_keyless/nvidia/nemotron-3.5-lightning:free',
           tokenCost: 4,
           createdAt: yesterday + 1800,
           content:
             `**Key Summary:**\n\n` +
             `- Individual free API tiers have tight per-minute caps, but combining dozens of providers yields billions of monthly tokens.\n` +
-            `- Smart routing automatically shifts traffic away from ` +
-            '`429` rate-limited endpoints so chats remain fast without manual key switching.',
+            `- Smart routing automatically shifts traffic away from \`429\` rate-limited endpoints so chats remain fast without manual key switching.`,
         },
       ],
     },
@@ -177,27 +177,28 @@ export function createSeedConversations(): Conversation[] {
       updatedAt: yesterday - 3 * hour,
       favorite: true,
       archived: false,
-      modelId: 'opus-5',
+      modelId: 'nvidia/nemotron-3.5-super-vl:free',
       messages: [
         {
           id: 'm-c1',
           role: 'user',
-          content: 'Compare Opus 5, Qwen 4.8 27B, Kimi K3.1, and Gemma 4 12B.',
+          content: 'Compare the active free-tier models available in the router.',
           createdAt: yesterday - 3 * hour,
         },
         {
           id: 'm-c2',
           role: 'assistant',
-          modelId: 'opus-5',
-          modelName: 'Opus 5',
-          routedVia: 'freellmapi/auto:smart',
+          modelId: 'nvidia/nemotron-3.5-super-vl:free',
+          modelName: 'Nemotron 3.5 Super VL',
+          servedModelId: 'nvidia/nemotron-3.5-super-vl:free',
+          routedVia: 'kilo_keyless/nvidia/nemotron-3.5-super-vl:free',
           tokenCost: 12,
           createdAt: yesterday - 3 * hour + 2200,
           content:
-            `- **Opus 5 (12 tokens/msg)**: Best for nuanced architecture, long-form writing, and multi-step synthesis.\n` +
-            `- **Qwen 4.8 27B (6 tokens/msg)**: High-efficiency powerhouse for math, structured JSON, and multilingual tasks.\n` +
-            `- **Kimi K3.1 (6 tokens/msg)**: Excels at long-context codebases and technical research.\n` +
-            `- **Gemma 4 12B (4 tokens/msg)**: Snappy, lightweight model ideal for quick Q&A while conserving tokens.`,
+            `- **Nemotron 3.5 Super VL (12 tokens/msg)**: Multimodal vision-language model ideal for deep synthesis and image inputs.\n` +
+            `- **Nemotron 3 Nano 30B (8 tokens/msg)**: Dedicated 30B MoE reasoning model built for coding and multi-step math.\n` +
+            `- **ERNIE 5.5 Flash (6 tokens/msg)**: Balanced speed and strong multilingual writing.\n` +
+            `- **Nemotron 3.5 Lightning (4 tokens/msg)**: Fast, low-latency model ideal for quick everyday questions.`,
         },
       ],
     },
@@ -231,7 +232,6 @@ export function getOrInitActiveAccount(): UserAccount {
     return accounts[0];
   }
 
-  // Create default starter guest account with 1,250 Tokens (matching image.png!)
   const guest: UserAccount = {
     id: 'guest-default',
     name: 'Guest Explorer',
@@ -270,7 +270,6 @@ export function saveUserAccount(updated: UserAccount): void {
   writeAllAccounts(accounts);
   localStorage.setItem(ACTIVE_USER_ID_KEY, updated.id);
 
-  // Optional zero-server cloud sync via Supabase REST API if configured
   void syncProfileToSupabaseIfConfigured(updated);
 }
 
@@ -295,7 +294,7 @@ export async function registerAccount(params: {
   }
 
   const passwordHash = await sha256Hex(params.password);
-  const bonusTokens = 250; // Sign-up bonus!
+  const bonusTokens = 250;
   const baseTokens = params.carryGuestDataFrom ? params.carryGuestDataFrom.tokens : STARTER_TOKENS;
 
   const newAccount: UserAccount = {
@@ -321,7 +320,6 @@ export async function registerAccount(params: {
     createdAt: Date.now(),
   };
 
-  // Carry over existing chats from guest session so nothing is lost
   if (params.carryGuestDataFrom) {
     const guestChats = loadConversations(params.carryGuestDataFrom.id);
     saveConversations(newAccount.id, guestChats);
@@ -398,7 +396,7 @@ export function loadGatewaySettings(): GatewaySettings {
       };
     }
   } catch {
-    // ignore corrupt storage
+    // ignore
   }
   return {
     freellmapiUrl: (import.meta.env.VITE_FREELLMAPI_URL as string | undefined) || '',
@@ -416,7 +414,7 @@ export function saveGatewaySettings(settings: GatewaySettings): void {
 export function exportAccountPortableBundle(user: UserAccount, chats: Conversation[]): string {
   return JSON.stringify(
     {
-      version: 1,
+      version: 2,
       exportedAt: new Date().toISOString(),
       account: user,
       conversations: chats,

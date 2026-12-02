@@ -43,7 +43,12 @@ import { GatewayModal } from './components/GatewayModal';
 import { LandingPage } from './components/LandingPage';
 import { MarkdownView } from './components/MarkdownView';
 import { fetchGatewayStatus, streamChatCompletion } from './services/chatClient';
-import { DEFAULT_MODELS, QUICK_PROMPTS } from './services/models';
+import {
+  DEFAULT_MODELS,
+  formatRealModelName,
+  inferBrandFromModelId,
+  QUICK_PROMPTS,
+} from './services/models';
 import {
   getOrInitActiveAccount,
   loadConversations,
@@ -58,6 +63,7 @@ import type {
   GatewayLiveStatus,
   GatewaySettings,
   Message,
+  ModelOption,
   UserAccount,
 } from './types';
 
@@ -96,7 +102,6 @@ function groupConversationsByDate(chats: Conversation[]) {
 }
 
 export function App() {
-  // View state: 'chat' or 'landing' (defaults to 'chat' if hash is #chat, otherwise 'landing' on first visit or switchable anytime!)
   const [view, setView] = useState<'landing' | 'chat'>(() =>
     window.location.hash === '#landing' ? 'landing' : 'chat'
   );
@@ -109,7 +114,9 @@ export function App() {
   const [sidebarFilter, setSidebarFilter] = useState<
     'all' | 'favorites' | 'archived'
   >('all');
-  const [selectedModelId, setSelectedModelId] = useState<string>('opus-5');
+  const [selectedModelId, setSelectedModelId] = useState<string>(
+    DEFAULT_MODELS[0].id
+  );
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
 
   // Composer & Streaming State
@@ -156,10 +163,31 @@ export function App() {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [conversations, activeChatId, isStreaming]);
 
+  // Real available models (from live FreeLLMAPI catalog, configured provider keys, or default live keyless pool)
+  const availableModels: ModelOption[] = useMemo(() => {
+    const base =
+      gatewayStatus?.activeModels && gatewayStatus.activeModels.length > 0
+        ? gatewayStatus.activeModels
+        : DEFAULT_MODELS;
+
+    return base.map((m) => {
+      const customId = gateway.modelOverrides[m.id]?.trim();
+      if (!customId) return m;
+      return {
+        ...m,
+        name: formatRealModelName(customId),
+        upstreamModelId: customId,
+        brand: inferBrandFromModelId(customId),
+      };
+    });
+  }, [gatewayStatus, gateway.modelOverrides]);
+
   const selectedModel = useMemo(
     () =>
-      DEFAULT_MODELS.find((m) => m.id === selectedModelId) || DEFAULT_MODELS[0],
-    [selectedModelId]
+      availableModels.find((m) => m.id === selectedModelId) ||
+      availableModels[0] ||
+      DEFAULT_MODELS[0],
+    [availableModels, selectedModelId]
   );
 
   const activeConversation = useMemo(
@@ -297,7 +325,6 @@ export function App() {
     const promptText = (overridePrompt ?? inputText).trim();
     if ((!promptText && attachments.length === 0) || isStreaming) return;
 
-    // Enforce token cost per message
     const cost = selectedModel.costPerMessage;
     if (user.tokens < cost) {
       setShowEarnModal(true);
@@ -307,7 +334,6 @@ export function App() {
       return;
     }
 
-    // Deduct tokens upfront and record in ledger
     const updatedUser: UserAccount = {
       ...user,
       tokens: user.tokens - cost,
@@ -340,6 +366,7 @@ export function App() {
       createdAt: Date.now() + 1,
       modelId: selectedModel.id,
       modelName: selectedModel.name,
+      servedModelId: selectedModel.upstreamModelId,
       tokenCost: cost,
     };
 
@@ -391,25 +418,31 @@ export function App() {
     try {
       const result = await streamChatCompletion({
         modelId: selectedModel.id,
-        freellmapiRoute: selectedModel.freellmapiRoute,
+        upstreamModelId: selectedModel.upstreamModelId,
         messages: baseMessages,
         gateway,
         signal: controller.signal,
-        onDelta: (delta) => {
+        onDelta: (delta, realModelName, realModelId) => {
           accumulated += delta;
-          setConversations((prev) => {
-            const next = prev.map((c) =>
+          setConversations((prev) =>
+            prev.map((c) =>
               c.id === targetChatId
                 ? {
                     ...c,
                     messages: c.messages.map((m) =>
-                      m.id === assistantMsgId ? { ...m, content: accumulated } : m
+                      m.id === assistantMsgId
+                        ? {
+                            ...m,
+                            content: accumulated,
+                            modelName: realModelName || m.modelName,
+                            servedModelId: realModelId || m.servedModelId,
+                          }
+                        : m
                     ),
                   }
                 : c
-            );
-            return next;
-          });
+            )
+          );
         },
       });
 
@@ -424,6 +457,8 @@ export function App() {
                     ? {
                         ...m,
                         content: accumulated || '(No response text returned)',
+                        modelName: result.servedModelName || m.modelName,
+                        servedModelId: result.servedModelId || m.servedModelId,
                         routedVia: result.routedVia,
                       }
                     : m
@@ -514,7 +549,7 @@ export function App() {
       <>
         <LandingPage
           user={user}
-          models={DEFAULT_MODELS}
+          models={availableModels}
           onStartChatting={(modelId) => {
             if (modelId) setSelectedModelId(modelId);
             window.location.hash = '#chat';
@@ -551,7 +586,7 @@ export function App() {
           <GatewayModal
             settings={gateway}
             status={gatewayStatus}
-            models={DEFAULT_MODELS}
+            models={availableModels}
             onClose={() => setShowGatewayModal(false)}
             onSave={(next, refreshed) => {
               setGateway(next);
@@ -583,7 +618,7 @@ export function App() {
       )}
 
       {/* ====================================================================
-          LEFT SIDEBAR (Matches image.png)
+          LEFT SIDEBAR
           ==================================================================== */}
       <aside className={`chat-sidebar ${mobileSidebarOpen ? 'open' : ''}`}>
         <div className="sidebar-top">
@@ -650,7 +685,6 @@ export function App() {
 
         <div className="sidebar-divider" />
 
-        {/* Date-Grouped Conversation History */}
         <div className="sidebar-history">
           {groupedHistory.length === 0 ? (
             <p
@@ -676,7 +710,7 @@ export function App() {
                         className={`history-item ${isActive ? 'active' : ''}`}
                         onClick={() => {
                           setActiveChatId(chat.id);
-                          setSelectedModelId(chat.modelId || 'opus-5');
+                          if (chat.modelId) setSelectedModelId(chat.modelId);
                           setMobileSidebarOpen(false);
                         }}
                       >
@@ -743,7 +777,6 @@ export function App() {
           )}
         </div>
 
-        {/* Sidebar Footer: FreeLLMAPI Gateway Status & User Account */}
         <div className="sidebar-footer">
           <button
             type="button"
@@ -760,7 +793,7 @@ export function App() {
                   ? 'FreeLLMAPI Connected'
                   : gatewayStatus?.mode === 'serverless-pool'
                     ? `Free Pool (${gatewayStatus.configuredProviders.length} keys)`
-                    : 'FreeLLMAPI Gateway'}
+                    : 'FreeLLM Keyless Live'}
               </span>
             </span>
             <Settings2 size={14} />
@@ -792,10 +825,9 @@ export function App() {
       </aside>
 
       {/* ====================================================================
-          MAIN CHAT WORKSPACE (Matches image.png)
+          MAIN CHAT WORKSPACE
           ==================================================================== */}
       <div className="chat-main">
-        {/* Top Bar */}
         <header className="chat-topbar">
           <div className="topbar-left">
             <button
@@ -845,7 +877,7 @@ export function App() {
           </div>
         </header>
 
-        {/* Model Selector Cards */}
+        {/* Real Model Selector Cards */}
         <section
           className="model-selector-section"
           aria-label="Select AI Model"
@@ -861,18 +893,19 @@ export function App() {
               onClick={() => setShowGatewayModal(true)}
             >
               <Settings2 size={13} />
-              <span>Configure FreeLLMAPI Routes</span>
+              <span>Configure FreeLLMAPI &amp; Keys</span>
             </button>
           </div>
 
           <div className="model-cards-grid">
-            {DEFAULT_MODELS.map((model) => {
+            {availableModels.map((model) => {
               const isSelected = model.id === selectedModel.id;
               return (
                 <button
                   key={model.id}
                   type="button"
                   id={`model-card-${model.id}`}
+                  title={`${model.name} (${model.upstreamModelId})`}
                   className={`model-card ${isSelected ? 'selected' : ''}`}
                   onClick={() => setSelectedModelId(model.id)}
                 >
@@ -900,7 +933,6 @@ export function App() {
         <div className="chat-stage-wrapper">
           <div className="chat-stage-box">
             {!activeConversation || activeConversation.messages.length === 0 ? (
-              /* Empty State matching image.png */
               <div className="chat-empty-state">
                 <div className="empty-logo-glow">
                   <AuraPrismLogo size={56} />
@@ -923,7 +955,6 @@ export function App() {
                 </div>
               </div>
             ) : (
-              /* Active Conversation Stream */
               <div className="messages-scroll">
                 {activeConversation.messages.map((msg, idx) => {
                   const isLastAssistant =
@@ -970,25 +1001,25 @@ export function App() {
                     );
                   }
 
-                  const msgModel =
-                    DEFAULT_MODELS.find((m) => m.id === msg.modelId) ||
-                    selectedModel;
+                  const effectiveModelId =
+                    msg.servedModelId || msg.modelId || selectedModel.upstreamModelId;
+                  const effectiveBrand = inferBrandFromModelId(effectiveModelId);
+                  const effectiveName =
+                    msg.modelName || formatRealModelName(effectiveModelId);
 
                   return (
                     <div key={msg.id} className="message-row assistant">
                       <div className="assistant-avatar">
-                        <ModelBrandBadge brand={msgModel.brand} />
+                        <ModelBrandBadge brand={effectiveBrand} />
                       </div>
                       <div className="assistant-body">
                         <div className="assistant-meta-bar">
                           <span className="assistant-model-name">
-                            {msg.modelName || msgModel.name}
+                            {effectiveName}
                           </span>
-                          {msg.routedVia && (
-                            <span className="routed-via-badge">
-                              via {msg.routedVia}
-                            </span>
-                          )}
+                          <span className="routed-via-badge">
+                            {effectiveModelId}
+                          </span>
                           {msg.tokenCost && (
                             <span className="token-spent-badge">
                               • {msg.tokenCost} tokens
@@ -1044,7 +1075,7 @@ export function App() {
               </div>
             )}
 
-            {/* Bottom Composer Bar (Matches image.png) */}
+            {/* Bottom Composer Bar */}
             <div className="composer-zone">
               {attachments.length > 0 && (
                 <div className="attachments-preview-row">
@@ -1152,7 +1183,18 @@ export function App() {
               </div>
 
               <div className="composer-status-footer">
-                <span>Using {selectedModel.name}</span>
+                <span>
+                  Using {selectedModel.name}{' '}
+                  <code
+                    style={{
+                      fontSize: '11px',
+                      opacity: 0.72,
+                      fontFamily: 'var(--font-mono)',
+                    }}
+                  >
+                    ({selectedModel.upstreamModelId})
+                  </code>
+                </span>
                 <span className="dot-sep">•</span>
                 <span>{selectedModel.costPerMessage} tokens per message</span>
                 <span className="dot-sep">•</span>
@@ -1180,7 +1222,6 @@ export function App() {
         </div>
       </div>
 
-      {/* Modals */}
       {showEarnModal && (
         <EarnTokensModal
           user={user}
@@ -1207,7 +1248,7 @@ export function App() {
         <GatewayModal
           settings={gateway}
           status={gatewayStatus}
-          models={DEFAULT_MODELS}
+          models={availableModels}
           onClose={() => setShowGatewayModal(false)}
           onSave={(next, refreshed) => {
             setGateway(next);

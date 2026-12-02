@@ -1,12 +1,23 @@
-export type BrandKind = 'opus' | 'qwen' | 'kimi' | 'gemma' | 'fusion';
+export type BrandKind =
+  | 'nvidia'
+  | 'meta'
+  | 'qwen'
+  | 'kimi'
+  | 'google'
+  | 'baidu'
+  | 'mistral'
+  | 'router';
 
 export interface ModelOption {
   id: string;
+  /** Real human-readable model name (e.g. "Nemotron 3.5 Super VL", "Llama 3.3 70B", "Gemini 2.5 Flash") */
   name: string;
+  /** Exact technical upstream model ID (e.g. "nvidia/nemotron-3.5-super-vl:free", "llama-3.3-70b-versatile") */
+  upstreamModelId: string;
+  providerLabel: string;
   costPerMessage: number;
   brand: BrandKind;
   tagline: string;
-  freellmapiRoute: string;
   supportsVision: boolean;
 }
 
@@ -27,6 +38,7 @@ export interface Message {
   createdAt: number;
   modelId?: string;
   modelName?: string;
+  servedModelId?: string;
   routedVia?: string;
   tokenCost?: number;
   attachments?: Attachment[];
@@ -84,10 +96,11 @@ export interface GatewaySettings {
 
 export interface GatewayLiveStatus {
   ok: boolean;
-  mode: 'freellmapi-live' | 'serverless-pool' | 'keyless-or-sandbox';
+  mode: 'freellmapi-live' | 'serverless-pool' | 'keyless-live';
   freellmapiUrl: string | null;
   freellmapiReachable: boolean;
   configuredProviders: string[];
+  activeModels: ModelOption[];
   freellmapiModels: Array<{
     id: string;
     owned_by?: string;

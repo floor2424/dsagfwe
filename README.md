@@ -6,7 +6,7 @@ A consumer-ready **Ad-Funded AI Chat** web application built for **[tashfeenahme
 
 - **Chat Workspace UI**
   - Left sidebar with `+ New Chat`, `All Chats`, `Favorites`, `Archived`, and date-grouped conversation history (`Today`, `Yesterday`, `Earlier`)
-  - Token-metered model selector cards (**Opus 5 — 12 tokens/msg**, **Qwen 4.8 27B — 6 tokens/msg**, **Kimi K3.1 — 6 tokens/msg**, **Gemma 4 12B — 4 tokens/msg**)
+  - Token-metered real model selector cards (live out-of-the-box with **Nemotron 3.5 Super VL**, **Nemotron 3 Nano 30B**, **ERNIE 5.5 Flash**, and **Nemotron 3.5 Lightning**, and dynamically updates to **Llama 3.3 70B Versatile**, **Qwen3 32B**, **Kimi K2 Instruct**, **Gemini 2.5 Flash**, **Gemma 3 27B IT**, or any ready model from your FreeLLMAPI `/v1/models` catalog)
   - Real-time SSE token streaming, Markdown + syntax code blocks with 1-click Copy, Regenerate, plus **File (`.py`, `.ts`, `.csv`, `.json`, `.md`)** and **Vision Image** attachments
 - **Ad-Funded Landing Page**
   - Full marketing hero (*"Use powerful AI models for free with ads"*) with 3-step visual flow (`Watch Ads or Take Surveys` → `Earn Tokens` → `Chat with Powerful AI Models`) and 4-pillar value bar
