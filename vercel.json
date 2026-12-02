@@ -2,8 +2,6 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": "vite",
   "rewrites": [
-    { "source": "/api/chat", "destination": "/api/chat" },
-    { "source": "/api/status", "destination": "/api/status" },
     { "source": "/((?!api/).*)", "destination": "/index.html" }
   ]
 }
