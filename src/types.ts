@@ -19,6 +19,7 @@ export interface ModelOption {
   brand: BrandKind;
   tagline: string;
   supportsVision: boolean;
+  intelligenceRank?: number;
 }
 
 export interface Attachment {

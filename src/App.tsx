@@ -11,6 +11,8 @@ import {
   ArchiveRestore,
   BarChart3,
   Check,
+  ChevronLeft,
+  ChevronRight,
   Code2,
   Copy,
   FileText,
@@ -144,6 +146,7 @@ export function App() {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const imageInputRef = useRef<HTMLInputElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const modelStripRef = useRef<HTMLDivElement | null>(null);
 
   const showToast = (msg: string) => {
     setToast(msg);
@@ -163,23 +166,25 @@ export function App() {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [conversations, activeChatId, isStreaming]);
 
-  // Real available models (from live FreeLLMAPI catalog, configured provider keys, or default live keyless pool)
+  // Real available models (sorted by intelligenceRank ascending — smartest first)
   const availableModels: ModelOption[] = useMemo(() => {
     const base =
       gatewayStatus?.activeModels && gatewayStatus.activeModels.length > 0
         ? gatewayStatus.activeModels
         : DEFAULT_MODELS;
 
-    return base.map((m) => {
-      const customId = gateway.modelOverrides[m.id]?.trim();
-      if (!customId) return m;
-      return {
-        ...m,
-        name: formatRealModelName(customId),
-        upstreamModelId: customId,
-        brand: inferBrandFromModelId(customId),
-      };
-    });
+    return [...base]
+      .sort((a, b) => (a.intelligenceRank ?? 999) - (b.intelligenceRank ?? 999))
+      .map((m) => {
+        const customId = gateway.modelOverrides[m.id]?.trim();
+        if (!customId) return m;
+        return {
+          ...m,
+          name: formatRealModelName(customId),
+          upstreamModelId: customId,
+          brand: inferBrandFromModelId(customId),
+        };
+      });
   }, [gatewayStatus, gateway.modelOverrides]);
 
   const selectedModel = useMemo(
@@ -877,14 +882,17 @@ export function App() {
           </div>
         </header>
 
-        {/* Real Model Selector Cards */}
+        {/* Real Model Selector Cards (Sorted by Intelligence, Scrollable) */}
         <section
           className="model-selector-section"
           aria-label="Select AI Model"
         >
           <div className="model-selector-header">
             <div className="model-selector-label">
-              Select a model <span>(token cost per message)</span>
+              Select a model{' '}
+              <span>
+                ({availableModels.length} active • sorted by intelligence • scroll for more)
+              </span>
             </div>
             <button
               type="button"
@@ -897,35 +905,71 @@ export function App() {
             </button>
           </div>
 
-          <div className="model-cards-grid">
-            {availableModels.map((model) => {
-              const isSelected = model.id === selectedModel.id;
-              return (
-                <button
-                  key={model.id}
-                  type="button"
-                  id={`model-card-${model.id}`}
-                  title={`${model.name} (${model.upstreamModelId})`}
-                  className={`model-card ${isSelected ? 'selected' : ''}`}
-                  onClick={() => setSelectedModelId(model.id)}
-                >
-                  <div className="model-card-logo">
-                    <ModelBrandBadge brand={model.brand} />
-                  </div>
-                  <div className="model-card-info">
-                    <p className="model-card-name">{model.name}</p>
-                    <p className="model-card-cost">
-                      {model.costPerMessage} tokens / message
-                    </p>
-                  </div>
-                  {isSelected && (
-                    <span className="model-selected-check" aria-hidden="true">
-                      <Check size={12} strokeWidth={3} />
-                    </span>
-                  )}
-                </button>
-              );
-            })}
+          <div className="model-cards-scroll-wrap">
+            {availableModels.length > 4 && (
+              <button
+                type="button"
+                className="model-scroll-arrow"
+                aria-label="Scroll models left"
+                onClick={() =>
+                  modelStripRef.current?.scrollBy({ left: -480, behavior: 'smooth' })
+                }
+              >
+                <ChevronLeft size={16} />
+              </button>
+            )}
+
+            <div
+              ref={modelStripRef}
+              className="model-cards-grid"
+              onWheel={(e) => {
+                if (Math.abs(e.deltaY) > Math.abs(e.deltaX) && modelStripRef.current) {
+                  modelStripRef.current.scrollLeft += e.deltaY;
+                }
+              }}
+            >
+              {availableModels.map((model) => {
+                const isSelected = model.id === selectedModel.id;
+                return (
+                  <button
+                    key={model.id}
+                    type="button"
+                    id={`model-card-${model.id}`}
+                    title={`${model.name} (${model.upstreamModelId})${model.intelligenceRank ? ` • Intelligence Rank #${model.intelligenceRank}` : ''}`}
+                    className={`model-card ${isSelected ? 'selected' : ''}`}
+                    onClick={() => setSelectedModelId(model.id)}
+                  >
+                    <div className="model-card-logo">
+                      <ModelBrandBadge brand={model.brand} />
+                    </div>
+                    <div className="model-card-info">
+                      <p className="model-card-name">{model.name}</p>
+                      <p className="model-card-cost">
+                        {model.costPerMessage} tokens / message
+                      </p>
+                    </div>
+                    {isSelected && (
+                      <span className="model-selected-check" aria-hidden="true">
+                        <Check size={12} strokeWidth={3} />
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+
+            {availableModels.length > 4 && (
+              <button
+                type="button"
+                className="model-scroll-arrow"
+                aria-label="Scroll models right"
+                onClick={() =>
+                  modelStripRef.current?.scrollBy({ left: 480, behavior: 'smooth' })
+                }
+              >
+                <ChevronRight size={16} />
+              </button>
+            )}
           </div>
         </section>
 

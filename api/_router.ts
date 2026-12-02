@@ -45,6 +45,7 @@ export interface ActiveModelDescriptor {
   brand: BrandKind;
   tagline: string;
   supportsVision: boolean;
+  intelligenceRank?: number;
 }
 
 interface ProviderSpec {
@@ -801,40 +802,58 @@ export async function getGatewayStatus(
   }
 
   let activeModels: ActiveModelDescriptor[] = [];
+  const catalog = await fetchLiveFreeLLMCatalog();
+
+  // Helper: look up intelligenceRank & displayName from FreeLLMAPI catalog
+  const catalogByModelId = new Map<string, CatalogModelRow>();
+  for (const row of catalog) {
+    const existing = catalogByModelId.get(row.modelId);
+    if (!existing || (row.intelligenceRank ?? 999) < (existing.intelligenceRank ?? 999)) {
+      catalogByModelId.set(row.modelId, row);
+    }
+  }
 
   if (freellmapiReachable && freellmapiModels.length > 0) {
     const nonRouter = freellmapiModels.filter(
       (m) => !m.id.startsWith('auto') && m.id !== 'fusion' && !m.id.startsWith('claude-')
     );
-    activeModels = (nonRouter.length > 0 ? nonRouter : freellmapiModels)
-      .slice(0, 8)
-      .map((m, idx) => ({
+    const list = nonRouter.length > 0 ? nonRouter : freellmapiModels;
+    activeModels = list.map((m, idx) => {
+      const cat = catalogByModelId.get(m.id);
+      const rank = cat?.intelligenceRank ?? 500 + idx;
+      const cleanName = cat?.displayName
+        ? cat.displayName.replace(/\s*\([^)]*\)\s*$/, '').trim()
+        : humanizeModelId(m.id);
+      return {
         id: m.id,
-        name: humanizeModelId(m.id),
+        name: cleanName,
         upstreamModelId: m.id,
-        providerLabel: m.owned_by || 'FreeLLMAPI',
+        providerLabel: m.owned_by || cat?.platform || 'FreeLLMAPI',
         costPerMessage: estimateTokenCost(m.id, idx),
         brand: inferBrand(m.id),
         tagline: `Live via FreeLLMAPI (${m.owned_by || 'ready'})`,
-        supportsVision: /vl|vision|gemini|gpt-4|gemma-3/i.test(m.id),
-      }));
+        supportsVision: cat?.supportsVision ?? /vl|vision|gemini|gpt-4|gemma-3/i.test(m.id),
+        intelligenceRank: rank,
+      };
+    });
+    activeModels.sort(
+      (a, b) => (a.intelligenceRank ?? 999) - (b.intelligenceRank ?? 999)
+    );
   } else if (keyMap.size > 0) {
-    // Pull real models for every configured provider directly from FreeLLMAPI's official live catalog!
-    const catalog = await fetchLiveFreeLLMCatalog();
     const matched = catalog
       .filter((row) => keyMap.has(row.platform) && FREELLM_PROVIDER_REGISTRY[row.platform])
       .sort((a, b) => (a.intelligenceRank ?? 999) - (b.intelligenceRank ?? 999));
 
-    const seenNames = new Set<string>();
+    const seenKeys = new Set<string>();
     for (const row of matched) {
-      if (activeModels.length >= 8) break;
-      const cleanName = row.displayName.replace(/\s*\([^)]*\)\s*$/, '').trim();
-      if (seenNames.has(cleanName)) continue;
-      seenNames.add(cleanName);
+      const dedupeKey = `${row.platform}::${row.modelId}`;
+      if (seenKeys.has(dedupeKey)) continue;
+      seenKeys.add(dedupeKey);
 
+      const cleanName = row.displayName.replace(/\s*\([^)]*\)\s*$/, '').trim();
       const spec = FREELLM_PROVIDER_REGISTRY[row.platform];
       activeModels.push({
-        id: `${row.platform}::${row.modelId}`,
+        id: dedupeKey,
         name: cleanName || humanizeModelId(row.modelId),
         upstreamModelId: row.modelId,
         providerLabel: spec.name,
@@ -842,15 +861,68 @@ export async function getGatewayStatus(
         brand: inferBrand(row.modelId),
         tagline: `${spec.name} • ${row.monthlyTokenBudget || 'Free Tier'}`,
         supportsVision: Boolean(row.supportsVision),
+        intelligenceRank: row.intelligenceRank ?? 999,
       });
     }
 
     for (const km of KEYLESS_VERIFIED_DEFAULTS) {
-      if (activeModels.length >= 4) break;
-      activeModels.push(km);
+      if (!activeModels.some((m) => m.upstreamModelId === km.upstreamModelId)) {
+        const cat = catalogByModelId.get(km.upstreamModelId);
+        activeModels.push({
+          ...km,
+          intelligenceRank: cat?.intelligenceRank ?? 350,
+        });
+      }
     }
+    activeModels.sort(
+      (a, b) => (a.intelligenceRank ?? 999) - (b.intelligenceRank ?? 999)
+    );
   } else {
-    activeModels = KEYLESS_VERIFIED_DEFAULTS;
+    // Keyless mode: pull all live keyless (kilo + ovh) models from FreeLLMAPI catalog sorted by intelligence!
+    const keylessCatalog = catalog
+      .filter(
+        (row) =>
+          (row.platform === 'kilo' || row.platform === 'ovh') &&
+          !row.modelId.toLowerCase().includes('guard') &&
+          !row.modelId.toLowerCase().includes('tts') &&
+          !row.modelId.toLowerCase().includes('whisper') &&
+          row.modelId !== 'kilo-auto/free' &&
+          row.modelId !== 'openrouter/free'
+      )
+      .sort((a, b) => (a.intelligenceRank ?? 999) - (b.intelligenceRank ?? 999));
+
+    const seenIds = new Set<string>();
+    for (const row of keylessCatalog) {
+      if (seenIds.has(row.modelId)) continue;
+      seenIds.add(row.modelId);
+      const cleanName = row.displayName.replace(/\s*\([^)]*\)\s*$/, '').trim();
+      const spec = FREELLM_PROVIDER_REGISTRY[row.platform];
+      activeModels.push({
+        id: `${row.platform}::${row.modelId}`,
+        name: cleanName || humanizeModelId(row.modelId),
+        upstreamModelId: row.modelId,
+        providerLabel: spec?.name || row.platform,
+        costPerMessage: estimateTokenCost(row.modelId, activeModels.length),
+        brand: inferBrand(row.modelId),
+        tagline: `${spec?.name || row.platform} • ${row.monthlyTokenBudget || 'Free Keyless'}`,
+        supportsVision: Boolean(row.supportsVision),
+        intelligenceRank: row.intelligenceRank ?? 999,
+      });
+    }
+
+    for (const km of KEYLESS_VERIFIED_DEFAULTS) {
+      if (!seenIds.has(km.upstreamModelId)) {
+        const cat = catalogByModelId.get(km.upstreamModelId);
+        activeModels.push({
+          ...km,
+          intelligenceRank: cat?.intelligenceRank ?? 350,
+        });
+      }
+    }
+
+    activeModels.sort(
+      (a, b) => (a.intelligenceRank ?? 999) - (b.intelligenceRank ?? 999)
+    );
   }
 
   return {
