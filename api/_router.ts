@@ -344,7 +344,7 @@ interface UpstreamCandidate {
 
 const KEYLESS_VERIFIED_DEFAULTS: ActiveModelDescriptor[] = [
   {
-    id: 'nvidia/nemotron-3.5-super-vl:free',
+    id: 'kilo::nvidia/nemotron-3.5-super-vl:free',
     name: 'Nemotron 3.5 Super VL',
     upstreamModelId: 'nvidia/nemotron-3.5-super-vl:free',
     providerLabel: 'NVIDIA (Kilo Free)',
@@ -352,29 +352,10 @@ const KEYLESS_VERIFIED_DEFAULTS: ActiveModelDescriptor[] = [
     brand: 'nvidia',
     tagline: 'Multimodal vision-language flagship & deep reasoning',
     supportsVision: true,
+    intelligenceRank: 50,
   },
   {
-    id: 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free',
-    name: 'Nemotron 3 Nano 30B',
-    upstreamModelId: 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free',
-    providerLabel: 'NVIDIA (Kilo Free)',
-    costPerMessage: 8,
-    brand: 'nvidia',
-    tagline: '30B MoE reasoning model for coding, math & analysis',
-    supportsVision: false,
-  },
-  {
-    id: 'baidu/ernie-5.5-flash-preview:free',
-    name: 'ERNIE 5.5 Flash',
-    upstreamModelId: 'baidu/ernie-5.5-flash-preview:free',
-    providerLabel: 'Baidu (Kilo Free)',
-    costPerMessage: 6,
-    brand: 'baidu',
-    tagline: 'Fast, articulate multilingual writing & structured synthesis',
-    supportsVision: false,
-  },
-  {
-    id: 'nvidia/nemotron-3.5-lightning:free',
+    id: 'kilo::nvidia/nemotron-3.5-lightning:free',
     name: 'Nemotron 3.5 Lightning',
     upstreamModelId: 'nvidia/nemotron-3.5-lightning:free',
     providerLabel: 'NVIDIA (Kilo Free)',
@@ -382,6 +363,51 @@ const KEYLESS_VERIFIED_DEFAULTS: ActiveModelDescriptor[] = [
     brand: 'nvidia',
     tagline: 'Low-latency everyday chat at the lowest token cost',
     supportsVision: false,
+    intelligenceRank: 81,
+  },
+  {
+    id: 'kilo::nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free',
+    name: 'Nemotron 3 Nano 30B',
+    upstreamModelId: 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free',
+    providerLabel: 'NVIDIA (Kilo Free)',
+    costPerMessage: 8,
+    brand: 'nvidia',
+    tagline: '30B MoE reasoning model for coding, math & analysis',
+    supportsVision: false,
+    intelligenceRank: 89,
+  },
+  {
+    id: 'kilo::baidu/ernie-5.5-flash-preview:free',
+    name: 'ERNIE 5.5 Flash',
+    upstreamModelId: 'baidu/ernie-5.5-flash-preview:free',
+    providerLabel: 'Baidu (Kilo Free)',
+    costPerMessage: 6,
+    brand: 'baidu',
+    tagline: 'Fast, articulate multilingual writing & structured synthesis',
+    supportsVision: false,
+    intelligenceRank: 110,
+  },
+  {
+    id: 'kilo::recursive/flint-v1.0:free',
+    name: 'Recursive Flint v1.0',
+    upstreamModelId: 'recursive/flint-v1.0:free',
+    providerLabel: 'Recursive (Kilo Free)',
+    costPerMessage: 6,
+    brand: 'router',
+    tagline: 'Compact general-purpose reasoning & creative assistant',
+    supportsVision: false,
+    intelligenceRank: 140,
+  },
+  {
+    id: 'kilo::liquid/lfm-3-1.7b:free',
+    name: 'Liquid LFM 3 1.7B',
+    upstreamModelId: 'liquid/lfm-3-1.7b:free',
+    providerLabel: 'LiquidAI (Kilo Free)',
+    costPerMessage: 4,
+    brand: 'router',
+    tagline: 'Ultra-fast 1.7B liquid foundation model for instant replies',
+    supportsVision: false,
+    intelligenceRank: 180,
   },
 ];
 
@@ -878,16 +904,18 @@ export async function getGatewayStatus(
       (a, b) => (a.intelligenceRank ?? 999) - (b.intelligenceRank ?? 999)
     );
   } else {
-    // Keyless mode: pull all live keyless (kilo + ovh) models from FreeLLMAPI catalog sorted by intelligence!
+    // Keyless mode: pull live Kilo keyless models from FreeLLMAPI catalog + verified live Kilo models
+    // (OVH anonymous has a 1 req/year IP limit on shared cloud IPs, so skip OVH unless keyed)
     const keylessCatalog = catalog
       .filter(
         (row) =>
-          (row.platform === 'kilo' || row.platform === 'ovh') &&
+          row.platform === 'kilo' &&
           !row.modelId.toLowerCase().includes('guard') &&
           !row.modelId.toLowerCase().includes('tts') &&
           !row.modelId.toLowerCase().includes('whisper') &&
           row.modelId !== 'kilo-auto/free' &&
-          row.modelId !== 'openrouter/free'
+          row.modelId !== 'openrouter/free' &&
+          row.modelId !== 'nvidia/nemotron-3-ultra-550b-a55b:free'
       )
       .sort((a, b) => (a.intelligenceRank ?? 999) - (b.intelligenceRank ?? 999));
 
@@ -912,10 +940,11 @@ export async function getGatewayStatus(
 
     for (const km of KEYLESS_VERIFIED_DEFAULTS) {
       if (!seenIds.has(km.upstreamModelId)) {
+        seenIds.add(km.upstreamModelId);
         const cat = catalogByModelId.get(km.upstreamModelId);
         activeModels.push({
           ...km,
-          intelligenceRank: cat?.intelligenceRank ?? 350,
+          intelligenceRank: cat?.intelligenceRank ?? km.intelligenceRank ?? 350,
         });
       }
     }
