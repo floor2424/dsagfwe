@@ -1,8 +1,11 @@
 import { useState, type ReactNode } from 'react';
-import { Check, Copy } from 'lucide-react';
+import { Check, Copy, Play } from 'lucide-react';
+import { CodePreviewRunner, getPreviewKind } from './CodePreviewRunner';
 
 function CodeBlock({ language, code }: { language: string; code: string }) {
   const [copied, setCopied] = useState(false);
+  const [showPreview, setShowPreview] = useState(false);
+  const previewKind = getPreviewKind(language);
 
   const handleCopy = () => {
     void navigator.clipboard.writeText(code);
@@ -14,19 +17,44 @@ function CodeBlock({ language, code }: { language: string; code: string }) {
     <div className="code-block-wrap">
       <div className="code-block-header">
         <span>{language || 'code'}</span>
-        <button
-          type="button"
-          className="btn-ghost"
-          onClick={handleCopy}
-          style={{ padding: '3px 8px', fontSize: '11.5px' }}
-        >
-          {copied ? <Check size={13} color="#34d399" /> : <Copy size={13} />}
-          {copied ? 'Copied' : 'Copy'}
-        </button>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+          {previewKind && (
+            <button
+              type="button"
+              className={`code-run-btn ${showPreview ? 'active' : ''}`}
+              onClick={() => setShowPreview((v) => !v)}
+            >
+              <Play size={11} fill="currentColor" />
+              <span>
+                {showPreview
+                  ? 'Hide Preview'
+                  : previewKind === 'web' || previewKind === 'react'
+                    ? 'Preview'
+                    : 'Run'}
+              </span>
+            </button>
+          )}
+          <button
+            type="button"
+            className="btn-ghost"
+            onClick={handleCopy}
+            style={{ padding: '3px 8px', fontSize: '11.5px' }}
+          >
+            {copied ? <Check size={13} color="#34d399" /> : <Copy size={13} />}
+            {copied ? 'Copied' : 'Copy'}
+          </button>
+        </div>
       </div>
       <pre className="code-block-pre">
         <code>{code}</code>
       </pre>
+      {showPreview && (
+        <CodePreviewRunner
+          language={language}
+          code={code}
+          onClose={() => setShowPreview(false)}
+        />
+      )}
     </div>
   );
 }
