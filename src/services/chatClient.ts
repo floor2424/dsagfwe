@@ -189,7 +189,7 @@ export async function streamChatCompletion(params: {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
-      model: params.upstreamModelId,
+      model: params.modelId || params.upstreamModelId,
       messages: outboundMessages,
       gatewayOverride: {
         freellmapiUrl: params.gateway.freellmapiUrl || undefined,
