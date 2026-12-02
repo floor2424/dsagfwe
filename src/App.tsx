@@ -14,7 +14,6 @@ import {
   ChevronLeft,
   ChevronRight,
   Code2,
-  Compass,
   Copy,
   FileText,
   Gift,
@@ -954,8 +953,12 @@ export function App() {
                 className="mode-switch-btn"
                 onClick={() => navigateTo('neo')}
               >
-                <Compass size={14} />
-                <span>Neo Agent</span>
+                <img
+                  src="/neo-mark.png"
+                  alt=""
+                  style={{ width: 16, height: 16, borderRadius: '50%', mixBlendMode: 'lighten' }}
+                />
+                <span>Neo</span>
               </button>
               <button
                 type="button"

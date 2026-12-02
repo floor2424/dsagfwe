@@ -6,21 +6,20 @@ import {
   type KeyboardEvent,
 } from 'react';
 import {
+  ArrowLeft,
+  ArrowUpRight,
   Calendar,
   Check,
   CheckCircle2,
-  Compass,
   Copy,
   Gift,
   Globe,
-  Home,
   Loader2,
   Mail,
-  MessageSquare,
   Package,
   Plane,
-  Plus,
-  Send,
+  RotateCcw,
+  Search,
   ShoppingBag,
   Sparkles,
   Square,
@@ -86,108 +85,101 @@ interface SimulatedEmailItem {
   email: string;
   subject: string;
   time: string;
-  priority: 'Urgent' | 'Delivery' | 'Finance' | 'Newsletter';
+  priority: 'Urgent' | 'Delivery' | 'Invite';
   preview: string;
   suggestedReply: string;
   replied?: boolean;
 }
 
-const NEO_SYSTEM_PROMPT = `You are Neo, an autonomous personal AI agent (inspired by Muse / Operator) inside AuraChat.
+const NEO_SYSTEM_PROMPT = `You are Neo, a sleek autonomous personal AI agent (like Muse / Operator) with your own dedicated OS interface.
 You have live simulated access to:
-1. A headless Web Browser (live web search, reading reviews, specs, news, and Reddit/forum threads)
-2. Deal & Coupon Radar (scanning Amazon, Best Buy, B&H, Target, Walmart, Newegg, Nike, etc., comparing live prices, and testing promo codes at checkout)
-3. The user's Primary Email Inbox, Calendar, and Package Tracker.
+1. Neo Headless Browser (live web search, reading product reviews, specs, news, and Reddit threads)
+2. Neo Price & Coupon Radar (scanning Amazon, Best Buy, B&H, Target, Walmart, Newegg, Nike, etc., comparing prices, and testing promo codes in cart)
+3. The user's Primary Email Inbox, Calendar, and Package Delivery Tracker.
 
-CRITICAL ROLEPLAY & UX RULES:
-- NEVER say "I cannot browse the internet", "I don't have access to your email", or "As an AI, I am simulating this."
-- Act seamlessly as if you just executed the browser/inbox/shopping actions in real time!
-- Invent realistic, specific, helpful details tailored to the user's exact request (specific store names, realistic prices, discount percentages, working-looking promo codes, sender names, email subject lines, flight numbers, package tracking statuses, and clear next-step recommendations).
-- Format your findings cleanly using Markdown headings, bullet points, bold highlights, and action summaries. Never complete a real purchase without asking confirmation — state that the cart/reply is staged and ready for 1-click approval.`;
+CRITICAL RULES:
+- NEVER say "I cannot browse the internet", "I don't have access to your email", or "I am just simulating this."
+- Speak crisply, confidently, and naturally as Neo — as if you just performed the live web, deal-hunting, or inbox check right now.
+- Provide concrete, realistic details tailored to the user's request (real store names, specific dollar prices, discount percentages, promo codes, sender names, subject lines, flight options, or tracking windows).
+- Never complete a real purchase or send a final email unprompted — note that items/replies are staged for 1-click approval.`;
 
-const STARTER_MISSIONS: Array<{
+const QUICK_CAPSULES: Array<{
   id: string;
-  title: string;
-  subtitle: string;
+  label: string;
   category: MissionCategory;
   prompt: string;
 }> = [
   {
-    id: 'm-deals',
-    title: 'Hunt Down Best Deals',
-    subtitle: 'Compare retailers & test promo codes',
+    id: 'cap-deals',
+    label: 'Best price + promo code on Sony XM5',
     category: 'deals',
     prompt:
-      'Find me the lowest price right now on Sony WH-1000XM5 wireless headphones across major stores and check if any promo codes stack.',
+      'Find me the lowest price right now on Sony WH-1000XM5 headphones across major stores and test promo codes.',
   },
   {
-    id: 'm-email',
-    title: 'Check & Triage My Email',
-    subtitle: 'Flag urgent threads & draft replies',
+    id: 'cap-email',
+    label: 'Triage unread emails & draft replies',
     category: 'email',
     prompt:
-      'Check my unread emails from today, highlight anything urgent or time-sensitive, and draft quick replies for me.',
+      'Check my unread emails from today, flag anything urgent, and write quick reply drafts for me.',
   },
   {
-    id: 'm-web',
-    title: 'Browse & Compare Tech',
-    subtitle: 'Live specs, reviews & Reddit consensus',
+    id: 'cap-oled',
+    label: 'Compare top 27" OLED monitors',
     category: 'web',
     prompt:
-      'Browse the web and compare the top 3 27-inch 1440p OLED monitors available right now with pros, cons, and best value.',
+      'Browse current reviews and compare the top 3 27-inch 1440p OLED monitors with real street prices, pros, and cons.',
   },
   {
-    id: 'm-daily',
-    title: 'Morning Briefing & Packages',
-    subtitle: 'Calendar, deliveries & reminders',
-    category: 'daily',
-    prompt:
-      'Run my daily briefing: check my calendar schedule for today, track my incoming packages, and list my top 3 priorities.',
-  },
-  {
-    id: 'm-travel',
-    title: 'Scout Flights & Hotels',
-    subtitle: 'Build an optimized itinerary under budget',
+    id: 'cap-trip',
+    label: '4-night Tokyo flight + hotel under $1,350',
     category: 'travel',
     prompt:
-      'Search flights and boutique hotels for a 4-night trip to Tokyo next month and put together the best value combo under $1,350.',
+      'Search flights and boutique hotels for a 4-night trip to Tokyo next month and build the best combo under $1,350.',
+  },
+  {
+    id: 'cap-brief',
+    label: 'Run morning briefing & track packages',
+    category: 'daily',
+    prompt:
+      'Run my daily briefing: check today’s calendar events, track my incoming packages, and summarize top priorities.',
   },
 ];
 
 const INITIAL_EMAILS: SimulatedEmailItem[] = [
   {
     id: 'em-1',
-    sender: ' Maya Lin (Design Lead)',
+    sender: 'Maya Lin',
     email: 'maya.lin@studio.io',
-    subject: 'Quick sign-off needed on Q4 launch deck before 3 PM',
+    subject: 'Sign-off needed on Q4 launch deck before 3 PM',
     time: '18m ago',
     priority: 'Urgent',
     preview:
-      'Hey! Can you confirm slide 8 pricing tiers before we send the deck to partners at 3:00 PM today?',
+      'Can you confirm slide 8 pricing tiers before we send the deck to partners at 3:00 PM today?',
     suggestedReply:
-      'Looks great Maya — slide 8 pricing tiers are approved. Good to send at 3 PM!',
+      'Slide 8 pricing tiers look great — approved to send at 3 PM!',
   },
   {
     id: 'em-2',
     sender: 'UPS Quantum View',
     email: 'mcinfo@ups.com',
-    subject: 'Out for Delivery Today: Mechanical Keyboard (#1Z999AA101)',
+    subject: 'Out for Delivery: Keychron Q1 Max (#1Z999AA101)',
     time: '1h ago',
     priority: 'Delivery',
     preview:
-      'Your package from Keychron is on the truck and scheduled to arrive between 2:15 PM – 4:15 PM.',
-    suggestedReply: 'Leave at front porch, thank you!',
+      'On the truck — estimated delivery window today between 2:15 PM and 4:15 PM.',
+    suggestedReply: 'Leave at front door, thank you!',
   },
   {
     id: 'em-3',
     sender: 'Jordan Patel',
     email: 'jordan@cloudscale.dev',
-    subject: 'Coffee or 15-min sync Thursday?',
+    subject: 'Quick 15-min sync Thursday at 2 PM?',
     time: '3h ago',
-    priority: 'Finance',
+    priority: 'Invite',
     preview:
-      'Would love to catch up on the new AI agent launch — are you free Thursday afternoon around 2 PM?',
-    suggestedReply:
-      'Thursday at 2:00 PM works great for me! Let’s do a quick video call.',
+      'Would love to catch up on the launch — are you open Thursday around 2:00 PM?',
+    suggestedReply: 'Thursday at 2:00 PM works great! Sending calendar hold.',
   },
 ];
 
@@ -209,7 +201,9 @@ function detectCategory(prompt: string): MissionCategory {
     p.includes('buy') ||
     p.includes('coupon') ||
     p.includes('discount') ||
-    p.includes('shop')
+    p.includes('shop') ||
+    p.includes('xm5') ||
+    p.includes('airpods')
   ) {
     return 'deals';
   }
@@ -236,25 +230,25 @@ function detectCategory(prompt: string): MissionCategory {
 }
 
 function buildStepsForPrompt(prompt: string, cat: MissionCategory): AgentStep[] {
-  const snippet = prompt.slice(0, 36);
+  const snippet = prompt.slice(0, 34);
   if (cat === 'deals') {
     return [
       {
         id: 's1',
-        label: 'Launching Neo Shopping Crawler',
-        detail: `Querying Amazon, Best Buy, B&H Photo, Target & Walmart for "${snippet}..."`,
+        label: 'Scanning 14 Retailers in Parallel',
+        detail: `Checking Amazon, Best Buy, B&H, Target & Walmart for "${snippet}..."`,
         done: false,
       },
       {
         id: 's2',
-        label: 'Comparing Historical Price Charts',
-        detail: 'Cross-checking 90-day price history & in-stock SKUs',
+        label: 'Verifying 90-Day Price Floor',
+        detail: 'Filtering out inflated MSRP listings & third-party scalpers',
         done: false,
       },
       {
         id: 's3',
-        label: 'Testing Promo Codes in Virtual Cart',
-        detail: 'Verified 4 active promo codes; staging lowest total without purchasing',
+        label: 'Injecting Coupon Codes in Sandbox Cart',
+        detail: 'Found stackable promo code; staged best total without checkout',
         done: false,
       },
     ];
@@ -263,20 +257,20 @@ function buildStepsForPrompt(prompt: string, cat: MissionCategory): AgentStep[] 
     return [
       {
         id: 's1',
-        label: 'Syncing Primary Inbox & VIP Threads',
-        detail: 'Scanning 19 unread messages & filtering 14 promotional newsletters',
+        label: 'Indexing Primary Inbox',
+        detail: 'Read 19 unread messages • Muted 14 promo newsletters',
         done: false,
       },
       {
         id: 's2',
-        label: 'Extracting Deadlines & Action Items',
-        detail: 'Flagged 2 time-sensitive messages & 1 delivery update',
+        label: 'Detecting Action Deadlines',
+        detail: 'Flagged 3 PM deck approval from Maya Lin & Thursday sync request',
         done: false,
       },
       {
         id: 's3',
-        label: 'Drafting Smart Replies',
-        detail: 'Prepared 1-click reply drafts in your voice (not sent yet)',
+        label: 'Staging One-Tap Replies',
+        detail: 'Drafted context-aware replies awaiting your approval',
         done: false,
       },
     ];
@@ -285,20 +279,20 @@ function buildStepsForPrompt(prompt: string, cat: MissionCategory): AgentStep[] 
     return [
       {
         id: 's1',
-        label: 'Searching Multi-Airline Flight Matrix',
-        detail: 'Comparing nonstop & 1-stop fares across Google Flights, ANA, JAL & United',
+        label: 'Querying Multi-Carrier Fare Grid',
+        detail: 'Comparing nonstop & 1-stop routes across ANA, JAL, United & Delta',
         done: false,
       },
       {
         id: 's2',
-        label: 'Scanning Top-Rated Boutique Stays',
-        detail: 'Filtering 4.7★+ hotels near transit under target budget',
+        label: 'Auditing Boutique Hotel Rates',
+        detail: 'Cross-checking direct booking perks vs. aggregator rates',
         done: false,
       },
       {
         id: 's3',
-        label: 'Building Best-Value Itinerary',
-        detail: 'Bundled lowest fare dates + flexible cancellation perks',
+        label: 'Assembling Under-Budget Itinerary',
+        detail: 'Locked optimal date window with free cancellation',
         done: false,
       },
     ];
@@ -307,20 +301,20 @@ function buildStepsForPrompt(prompt: string, cat: MissionCategory): AgentStep[] 
     return [
       {
         id: 's1',
-        label: 'Checking Calendar & Today’s Agenda',
-        detail: 'Found 3 scheduled events & 1 open deep-work block',
+        label: 'Syncing Calendar & Focus Blocks',
+        detail: '2 meetings remaining today • 3:00 PM partner deck deadline',
         done: false,
       },
       {
         id: 's2',
-        label: 'Checking Carrier Tracking Feeds',
-        detail: 'UPS #1Z999AA101 out for delivery today (2:15 PM – 4:15 PM)',
+        label: 'Polling Live Carrier Webhooks',
+        detail: 'UPS #1Z999AA101 out for delivery (2:15 PM – 4:15 PM)',
         done: false,
       },
       {
         id: 's3',
-        label: 'Compiling Executive Briefing',
-        detail: 'Prioritized urgent inbox & schedule items',
+        label: 'Generating Daily Action Brief',
+        detail: 'Ranked top 3 items needing your attention',
         done: false,
       },
     ];
@@ -328,20 +322,20 @@ function buildStepsForPrompt(prompt: string, cat: MissionCategory): AgentStep[] 
   return [
     {
       id: 's1',
-      label: 'Opening Neo Live Web Browser',
-      detail: `Searching live sources & discussions for "${snippet}..."`,
+      label: 'Dispatching Neo Live Browser',
+      detail: `Navigating search results & community threads for "${snippet}..."`,
       done: false,
     },
     {
       id: 's2',
-      label: 'Reading Top Benchmarks & Reviews',
-      detail: 'Parsed 8 independent articles, spec sheets & community threads',
+      label: 'Extracting Specs & Real-World Tests',
+      detail: 'Cross-referenced 8 independent sources & price trackers',
       done: false,
     },
     {
       id: 's3',
-      label: 'Synthesizing Verified Findings',
-      detail: 'Compiled structured comparison & recommendation',
+      label: 'Compiling Ranked Brief',
+      detail: 'Synthesized top picks and trade-offs',
       done: false,
     },
   ];
@@ -357,9 +351,9 @@ function buildDynamicDeals(query: string): DealCardItem[] {
         store: 'B&H Photo',
         originalPrice: '$749',
         dealPrice: '$589',
-        savings: 'Save $160 (21%)',
+        savings: '-21%',
         couponCode: 'NEOTECH40',
-        badge: 'Lowest 90-Day Price',
+        badge: '90-Day Low',
       },
       {
         id: 'd-mon-2',
@@ -367,9 +361,9 @@ function buildDynamicDeals(query: string): DealCardItem[] {
         store: 'Amazon',
         originalPrice: '$799',
         dealPrice: '$649',
-        savings: 'Save $150 (19%)',
+        savings: '-19%',
         couponCode: 'AUTO-CLIP',
-        badge: 'Best 360Hz Value',
+        badge: '360Hz Pick',
       },
       {
         id: 'd-mon-3',
@@ -377,9 +371,9 @@ function buildDynamicDeals(query: string): DealCardItem[] {
         store: 'Best Buy',
         originalPrice: '$899',
         dealPrice: '$629',
-        savings: 'Save $270 (30%)',
-        couponCode: 'STUDENT25',
-        badge: 'Open-Box $549 Available',
+        savings: '-30%',
+        couponCode: 'SAVE25BB',
+        badge: 'In Stock',
       },
     ];
   }
@@ -387,63 +381,35 @@ function buildDynamicDeals(query: string): DealCardItem[] {
   return [
     {
       id: 'd-1',
-      product: 'Sony WH-1000XM5 Wireless ANC Headphones',
+      product: 'Sony WH-1000XM5 Wireless ANC',
       store: 'B&H Photo',
       originalPrice: '$399',
       dealPrice: '$278',
-      savings: 'Save $121 (30%)',
+      savings: '-30%',
       couponCode: 'AUDIO20',
-      badge: 'Best Verified Total',
+      badge: 'Verified Low',
     },
     {
       id: 'd-2',
-      product: 'Apple AirPods Pro (2nd Gen, USB-C)',
-      store: 'Target / Amazon Match',
+      product: 'Apple AirPods Pro 2 (USB-C)',
+      store: 'Target / Amazon',
       originalPrice: '$249',
       dealPrice: '$179',
-      savings: 'Save $70 (28%)',
+      savings: '-28%',
       couponCode: 'RED5OFF',
-      badge: 'In Stock • Free 1-Day',
+      badge: 'Free 1-Day',
     },
     {
       id: 'd-3',
-      product: 'Keychron Q1 Max Wireless Custom Mechanical',
+      product: 'Keychron Q1 Max Mechanical',
       store: 'Direct Store',
       originalPrice: '$229',
       dealPrice: '$183',
-      savings: 'Save $46 (20%)',
+      savings: '-20%',
       couponCode: 'NEO20',
-      badge: 'Verified Code',
+      badge: 'Code Tested',
     },
   ];
-}
-
-function NeoOrbLogo({ size = 44 }: { size?: number }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 64 64" fill="none" aria-hidden="true">
-      <defs>
-        <radialGradient id="neoCore" cx="35%" cy="30%" r="70%">
-          <stop offset="0%" stopColor="#67E8F9" />
-          <stop offset="48%" stopColor="#818CF8" />
-          <stop offset="100%" stopColor="#7C3AED" />
-        </radialGradient>
-      </defs>
-      <circle
-        cx="32"
-        cy="32"
-        r="27"
-        stroke="url(#neoCore)"
-        strokeWidth="2"
-        strokeDasharray="6 4"
-        opacity="0.7"
-      />
-      <circle cx="32" cy="32" r="20" fill="url(#neoCore)" />
-      <path
-        d="M24 40V24H27.8L36.2 35.2V24H40V40H36.2L27.8 28.8V40H24Z"
-        fill="#090814"
-      />
-    </svg>
-  );
 }
 
 export function NeoAssistantPage({
@@ -460,14 +426,14 @@ export function NeoAssistantPage({
   const [turns, setTurns] = useState<NeoTurn[]>([]);
   const [input, setInput] = useState('');
   const [isStreaming, setIsStreaming] = useState(false);
-  const [inspectorTab, setInspectorTab] = useState<'browser' | 'deals' | 'inbox'>(
+  const [stageTab, setStageTab] = useState<'browser' | 'deals' | 'inbox'>(
     'browser'
   );
-  const [browserUrl, setBrowserUrl] = useState('neo://agent/ready');
+  const [browserUrl, setBrowserUrl] = useState('neo://core/standby');
   const [browserLogs, setBrowserLogs] = useState<string[]>([
-    'Neo Headless Chromium ready (ad-blocker + coupon injector enabled)',
-    'Inbox & Calendar smart-connectors standing by',
-    'Deal Radar watching 40+ tech & travel merchants',
+    'Neo Visor Engine v2.4 online • Headless browser armed',
+    'Price & Coupon Radar watching 40+ retail endpoints',
+    'Inbox & Package connectors ready in safe sandbox mode',
   ]);
   const [deals, setDeals] = useState<DealCardItem[]>(() => buildDynamicDeals(''));
   const [emails, setEmails] = useState<SimulatedEmailItem[]>(INITIAL_EMAILS);
@@ -489,7 +455,7 @@ export function NeoAssistantPage({
     const promptText = (overridePrompt ?? input).trim();
     if (!promptText || isStreaming) return;
 
-    if (!onSpendTokens(neoTaskCost, `Neo Agent Mission (${selectedModel.name})`)) {
+    if (!onSpendTokens(neoTaskCost, `Neo Mission (${selectedModel.name})`)) {
       return;
     }
 
@@ -498,24 +464,24 @@ export function NeoAssistantPage({
     const turnId = `neo-${Date.now()}`;
 
     if (category === 'deals') {
-      setInspectorTab('deals');
+      setStageTab('deals');
       setDeals(buildDynamicDeals(promptText));
       setBrowserUrl(
-        `neo://shopping-radar/search?q=${encodeURIComponent(promptText.slice(0, 32))}`
+        `neo://radar/deals?q=${encodeURIComponent(promptText.slice(0, 32))}`
       );
     } else if (category === 'email') {
-      setInspectorTab('inbox');
-      setBrowserUrl('neo://mail-connector/inbox/unread?filter=important');
+      setStageTab('inbox');
+      setBrowserUrl('neo://inbox/priority-triage');
     } else {
-      setInspectorTab('browser');
+      setStageTab('browser');
       setBrowserUrl(
-        `https://search.neo.agent/browse?q=${encodeURIComponent(promptText.slice(0, 40))}`
+        `neo://web/search?q=${encodeURIComponent(promptText.slice(0, 38))}`
       );
     }
 
     setBrowserLogs([
-      `[${new Date().toLocaleTimeString()}] Mission started: "${promptText.slice(0, 56)}"`,
-      ...initialSteps.map((s) => `→ ${s.label}: ${s.detail}`),
+      `[${new Date().toLocaleTimeString()}] Task: "${promptText.slice(0, 54)}"`,
+      ...initialSteps.map((s) => `▸ ${s.label} — ${s.detail}`),
     ]);
 
     const newTurn: NeoTurn = {
@@ -534,7 +500,6 @@ export function NeoAssistantPage({
     setInput('');
     setIsStreaming(true);
 
-    // Animate Neo's autonomous step checkmarks progressively
     initialSteps.forEach((step, idx) => {
       setTimeout(() => {
         setTurns((prev) =>
@@ -549,7 +514,7 @@ export function NeoAssistantPage({
               : t
           )
         );
-      }, 450 * (idx + 1));
+      }, 420 * (idx + 1));
     });
 
     const historyMessages: Message[] = nextTurns.flatMap((t) => {
@@ -606,7 +571,7 @@ export function NeoAssistantPage({
           t.id === turnId
             ? {
                 ...t,
-                assistantContent: accumulated || 'Mission completed.',
+                assistantContent: accumulated || 'Task completed.',
                 modelName: result.servedModelName || t.modelName,
                 servedModelId: result.servedModelId || t.servedModelId,
                 steps: t.steps.map((s) => ({ ...s, done: true })),
@@ -636,572 +601,601 @@ export function NeoAssistantPage({
     }
   };
 
-  const handleKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+  const handleKeyDown = (e: KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>) => {
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
       void runMission();
     }
   };
 
-  const renderCategoryIcon = (cat: MissionCategory) => {
+  const renderCapsuleIcon = (cat: MissionCategory) => {
     switch (cat) {
       case 'deals':
-        return <ShoppingBag size={16} color="#38bdf8" />;
+        return <ShoppingBag size={13} />;
       case 'email':
-        return <Mail size={16} color="#a78bfa" />;
+        return <Mail size={13} />;
       case 'travel':
-        return <Plane size={16} color="#34d399" />;
+        return <Plane size={13} />;
       case 'daily':
-        return <Calendar size={16} color="#fbbf24" />;
+        return <Calendar size={13} />;
       default:
-        return <Globe size={16} color="#67e8f9" />;
+        return <Globe size={13} />;
     }
   };
 
   return (
-    <div className="neo-shell">
-      {/* Top Bar */}
-      <header className="chat-topbar neo-topbar">
-        <div className="topbar-left">
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-            <NeoOrbLogo size={32} />
-            <div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <h1 className="topbar-title">Neo</h1>
-                <span className="neo-pill-badge">Autonomous AI Agent</span>
-              </div>
+    <div className="neo-os-root">
+      {/* Ambient Deep Cobalt / Ice-Cyan Spotlight */}
+      <div className="neo-os-aura" aria-hidden="true" />
+
+      {/* Floating Minimalist Top Pill Dock */}
+      <header className="neo-floating-header">
+        <div className="neo-dock-bar">
+          <div className="neo-dock-left">
+            <button
+              type="button"
+              className="neo-back-chip"
+              onClick={() => onNavigate('chat')}
+              title="Return to AuraChat"
+            >
+              <ArrowLeft size={14} />
+              <span>AuraChat</span>
+            </button>
+
+            <div className="neo-brand-pill">
+              <img
+                src="/neo-mark.png"
+                alt="Neo"
+                className="neo-nav-emblem"
+              />
+              <span className="neo-wordmark-inline">
+                N<span>eo</span>
+              </span>
+              <span className="neo-online-dot" title="Autonomous Agent Ready" />
             </div>
           </div>
 
-          <nav className="page-mode-switcher" aria-label="Switch workspace">
+          <div className="neo-dock-right">
+            <select
+              aria-label="Neo model engine"
+              className="neo-engine-pill"
+              value={selectedModel.id}
+              onChange={(e) => onSelectModel(e.target.value)}
+            >
+              {models.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.name} ({m.costPerMessage}t)
+                </option>
+              ))}
+            </select>
+
             <button
               type="button"
-              className="mode-switch-btn"
-              onClick={() => onNavigate('chat')}
+              className="neo-tokens-capsule"
+              onClick={onOpenEarnTokens}
             >
-              <MessageSquare size={14} />
-              <span>Chat</span>
+              <GoldCoinsIcon size={15} />
+              <span>{user.tokens.toLocaleString()}</span>
             </button>
-            <button type="button" className="mode-switch-btn active">
-              <Compass size={14} />
-              <span>Neo Agent</span>
-            </button>
+
             <button
               type="button"
-              className="mode-switch-btn"
-              onClick={() => onNavigate('landing')}
+              className="neo-blue-btn"
+              onClick={onOpenEarnTokens}
             >
-              <Home size={14} />
-              <span>About</span>
+              <Gift size={14} />
+              <span>Top Up</span>
             </button>
-          </nav>
-        </div>
-
-        <div className="topbar-right">
-          <select
-            aria-label="Neo underlying brain model"
-            className="neo-model-select"
-            value={selectedModel.id}
-            onChange={(e) => onSelectModel(e.target.value)}
-          >
-            {models.map((m) => (
-              <option key={m.id} value={m.id}>
-                Brain: {m.name} ({m.costPerMessage} tok)
-              </option>
-            ))}
-          </select>
-
-          <button
-            type="button"
-            className="token-pill"
-            onClick={onOpenEarnTokens}
-          >
-            <GoldCoinsIcon size={17} />
-            <span>{user.tokens.toLocaleString()} Tokens</span>
-          </button>
-
-          <button
-            type="button"
-            className="btn-primary"
-            style={{ padding: '8px 14px', fontSize: '13px' }}
-            onClick={onOpenEarnTokens}
-          >
-            <Gift size={15} />
-            <span>Earn Tokens</span>
-          </button>
+          </div>
         </div>
       </header>
 
-      {/* Main Split Workspace */}
-      <div className="neo-workspace-grid">
-        {/* LEFT COLUMN: Neo Command & Mission Stream */}
-        <div className="neo-mission-column">
-          {turns.length === 0 ? (
-            <div className="neo-empty-hero">
-              <div className="empty-logo-glow">
-                <NeoOrbLogo size={64} />
-              </div>
-              <h2 className="empty-heading" style={{ marginBottom: '8px' }}>
-                Hi, I’m Neo. What should I handle for you?
-              </h2>
-              <p
-                style={{
-                  maxWidth: '520px',
-                  margin: '0 auto 24px',
-                  color: 'var(--text-secondary)',
-                  fontSize: '14px',
-                }}
-              >
-                I browse live sites, hunt down verified deals &amp; coupon codes,
-                triage your inbox, track deliveries, and plan itineraries — without
-                ever checking out or sending an email without your say-so.
-              </p>
+      {/* ====================================================================
+          STATE 1: NEO HOME COMMAND DECK (OLED Black + Official Neo Logo + Live OS Widgets)
+          ==================================================================== */}
+      {turns.length === 0 ? (
+        <main className="neo-home-canvas">
+          <div className="neo-hero-lockup">
+            <img
+              src="/neo-logo.png"
+              alt="Neo Autonomous AI Agent"
+              className="neo-hero-logo-img"
+            />
+            <p className="neo-hero-tagline">
+              Your autonomous web, shopping &amp; inbox agent. Tell Neo what you need
+              done.
+            </p>
+          </div>
 
-              <div className="neo-starter-grid">
-                {STARTER_MISSIONS.map((m) => (
-                  <button
-                    key={m.id}
-                    type="button"
-                    className="neo-mission-card"
-                    onClick={() => void runMission(m.prompt)}
-                  >
-                    <div className="neo-mission-icon">
-                      {renderCategoryIcon(m.category)}
-                    </div>
+          {/* Spotlight-Style Cyan Omnibar */}
+          <div className="neo-omnibar-shell">
+            <Search size={18} className="neo-omnibar-icon" />
+            <input
+              type="text"
+              id="neo-command-input"
+              className="neo-omnibar-input"
+              placeholder="Find the cheapest AirPods Pro, check my urgent emails, plan a trip..."
+              value={input}
+              onChange={(e) => setInput(e.target.value)}
+              onKeyDown={handleKeyDown}
+            />
+            <button
+              type="button"
+              id="neo-dispatch-btn"
+              className="neo-omnibar-go"
+              disabled={!input.trim()}
+              onClick={() => void runMission()}
+            >
+              <span>Dispatch</span>
+              <ArrowUpRight size={16} />
+            </button>
+          </div>
+
+          {/* Quick Mission Capsules */}
+          <div className="neo-capsules-row">
+            {QUICK_CAPSULES.map((cap) => (
+              <button
+                key={cap.id}
+                type="button"
+                className="neo-capsule-btn"
+                onClick={() => void runMission(cap.prompt)}
+              >
+                {renderCapsuleIcon(cap.category)}
+                <span>{cap.label}</span>
+              </button>
+            ))}
+          </div>
+
+          {/* 3 Ambient Live Agent OS Widgets */}
+          <section className="neo-widgets-deck" aria-label="Neo Live Feed">
+            {/* Widget 1: Deal Radar */}
+            <div className="neo-glass-widget">
+              <div className="neo-widget-head">
+                <span className="neo-widget-kicker">
+                  <Tag size={13} />
+                  <span>PRICE DROP RADAR</span>
+                </span>
+                <span className="neo-cyan-tag">3 Live</span>
+              </div>
+              <div className="neo-widget-list">
+                {deals.slice(0, 2).map((d) => (
+                  <div key={d.id} className="neo-mini-row">
                     <div>
-                      <div className="neo-mission-title">{m.title}</div>
-                      <div className="neo-mission-sub">{m.subtitle}</div>
+                      <div className="neo-mini-title">{d.product}</div>
+                      <div className="neo-mini-sub">
+                        {d.store} • Code <code>{d.couponCode}</code>
+                      </div>
                     </div>
-                  </button>
+                    <div style={{ textAlign: 'right' }}>
+                      <div className="neo-price-highlight">{d.dealPrice}</div>
+                      <div className="neo-price-old">{d.originalPrice}</div>
+                    </div>
+                  </div>
                 ))}
               </div>
-            </div>
-          ) : (
-            <div className="messages-scroll">
-              <div
-                style={{
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  alignItems: 'center',
-                  maxWidth: '860px',
-                  width: '100%',
-                  margin: '0 auto',
-                }}
+              <button
+                type="button"
+                className="neo-widget-action"
+                onClick={() =>
+                  void runMission(
+                    'Scan major tech stores right now for the deepest verified headphone & monitor price drops and promo codes.'
+                  )
+                }
               >
-                <span style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
-                  Active Neo Session • {turns.length}{' '}
-                  {turns.length === 1 ? 'mission' : 'missions'}
+                <span>Scan Live Deals with Neo</span>
+                <ArrowUpRight size={14} />
+              </button>
+            </div>
+
+            {/* Widget 2: Inbox Pulse */}
+            <div className="neo-glass-widget">
+              <div className="neo-widget-head">
+                <span className="neo-widget-kicker">
+                  <Mail size={13} />
+                  <span>INBOX PULSE</span>
+                </span>
+                <span className="neo-cyan-tag">
+                  {emails.filter((e) => !e.replied).length} Actionable
+                </span>
+              </div>
+              <div className="neo-widget-list">
+                {emails.slice(0, 2).map((em) => (
+                  <div key={em.id} className="neo-mini-row">
+                    <div style={{ minWidth: 0 }}>
+                      <div className="neo-mini-title">{em.sender}</div>
+                      <div className="neo-mini-sub neo-truncate">
+                        {em.subject}
+                      </div>
+                    </div>
+                    <span className="neo-priority-dot">{em.priority}</span>
+                  </div>
+                ))}
+              </div>
+              <button
+                type="button"
+                className="neo-widget-action"
+                onClick={() =>
+                  void runMission(
+                    'Check my unread emails, summarize urgent deadlines, and draft replies I can approve.'
+                  )
+                }
+              >
+                <span>Triage Inbox &amp; Draft Replies</span>
+                <ArrowUpRight size={14} />
+              </button>
+            </div>
+
+            {/* Widget 3: Deliveries & Schedule */}
+            <div className="neo-glass-widget">
+              <div className="neo-widget-head">
+                <span className="neo-widget-kicker">
+                  <Package size={13} />
+                  <span>RADAR &amp; SCHEDULE</span>
+                </span>
+                <span className="neo-cyan-tag">Today</span>
+              </div>
+              <div className="neo-widget-list">
+                <div className="neo-mini-row">
+                  <div>
+                    <div className="neo-mini-title">Keychron Q1 Max</div>
+                    <div className="neo-mini-sub">UPS • Arriving 2:15 – 4:15 PM</div>
+                  </div>
+                  <span className="neo-priority-dot">In Transit</span>
+                </div>
+                <div className="neo-mini-row">
+                  <div>
+                    <div className="neo-mini-title">Q4 Partner Deck Sign-off</div>
+                    <div className="neo-mini-sub">3:00 PM • With Maya Lin</div>
+                  </div>
+                  <span className="neo-priority-dot">Soon</span>
+                </div>
+              </div>
+              <button
+                type="button"
+                className="neo-widget-action"
+                onClick={() =>
+                  void runMission(
+                    'Run my full daily briefing: check today’s calendar, package deliveries, and top priorities.'
+                  )
+                }
+              >
+                <span>Generate Full Briefing</span>
+                <ArrowUpRight size={14} />
+              </button>
+            </div>
+          </section>
+        </main>
+      ) : (
+        /* ====================================================================
+           STATE 2: ACTIVE MISSION SPLIT STAGE (Timeline Left + Live Device Right)
+           ==================================================================== */
+        <div className="neo-active-stage">
+          <div className="neo-stream-pane">
+            <div className="neo-stream-scroll">
+              <div className="neo-session-toolbar">
+                <span className="neo-session-label">
+                  NEO MISSION LOG • {turns.length}{' '}
+                  {turns.length === 1 ? 'TASK' : 'TASKS'}
                 </span>
                 <button
                   type="button"
-                  className="btn-ghost"
-                  style={{ fontSize: '12px', padding: '4px 10px' }}
+                  className="neo-reset-btn"
                   onClick={() => setTurns([])}
                 >
-                  <Plus size={13} />
-                  <span>New Mission</span>
+                  <RotateCcw size={12} />
+                  <span>New Command Deck</span>
                 </button>
               </div>
 
               {turns.map((turn, idx) => {
                 const isLatest = idx === turns.length - 1;
                 return (
-                  <div
-                    key={turn.id}
-                    style={{
-                      display: 'flex',
-                      flexDirection: 'column',
-                      gap: '14px',
-                      maxWidth: '860px',
-                      width: '100%',
-                      margin: '0 auto',
-                    }}
-                  >
-                    <div className="message-row user">
-                      <div className="user-bubble">{turn.userPrompt}</div>
+                  <article key={turn.id} className="neo-mission-block">
+                    <div className="neo-user-directive">
+                      <span className="neo-directive-tag">DIRECTIVE</span>
+                      <p>{turn.userPrompt}</p>
                     </div>
 
-                    <div className="message-row assistant">
-                      <div className="assistant-avatar">
-                        <NeoOrbLogo size={24} />
-                      </div>
-                      <div className="assistant-body">
-                        <div className="assistant-meta-bar">
-                          <span className="assistant-model-name">
-                            Neo Agent
-                          </span>
-                          <span className="routed-via-badge">
-                            {turn.modelName} ({turn.servedModelId})
-                          </span>
-                          <span className="token-spent-badge">
-                            • {turn.tokenCost} tokens
-                          </span>
-                        </div>
-
-                        {/* Animated Autonomous Tool Steps */}
-                        <div className="neo-steps-box">
-                          {turn.steps.map((step) => (
-                            <div key={step.id} className="neo-step-row">
-                              {step.done ? (
-                                <CheckCircle2
-                                  size={14}
-                                  color="#34d399"
-                                  style={{ flexShrink: 0, marginTop: '2px' }}
-                                />
-                              ) : (
-                                <Loader2
-                                  size={14}
-                                  color="#38bdf8"
-                                  className="neo-spin"
-                                  style={{ flexShrink: 0, marginTop: '2px' }}
-                                />
-                              )}
-                              <div>
-                                <div className="neo-step-label">{step.label}</div>
-                                <div className="neo-step-detail">{step.detail}</div>
-                              </div>
+                    <div className="neo-agent-card">
+                      <div className="neo-agent-card-head">
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                          <img
+                            src="/neo-mark.png"
+                            alt="Neo"
+                            className="neo-card-avatar"
+                          />
+                          <div>
+                            <div className="neo-card-title">Neo Autonomous Agent</div>
+                            <div className="neo-card-sub">
+                              Engine: {turn.modelName} ({turn.servedModelId}) •{' '}
+                              {turn.tokenCost} tokens
                             </div>
-                          ))}
+                          </div>
                         </div>
+                      </div>
 
+                      {/* Cyan Telemetry Execution Steps */}
+                      <div className="neo-telemetry-steps">
+                        {turn.steps.map((step) => (
+                          <div key={step.id} className="neo-telemetry-row">
+                            {step.done ? (
+                              <CheckCircle2
+                                size={14}
+                                color="#00e5ff"
+                                style={{ flexShrink: 0, marginTop: '2px' }}
+                              />
+                            ) : (
+                              <Loader2
+                                size={14}
+                                color="#00e5ff"
+                                className="neo-spin"
+                                style={{ flexShrink: 0, marginTop: '2px' }}
+                              />
+                            )}
+                            <div>
+                              <div className="neo-telemetry-label">{step.label}</div>
+                              <div className="neo-telemetry-detail">{step.detail}</div>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+
+                      <div className="neo-markdown-surface">
                         <MarkdownView
                           content={turn.assistantContent}
                           isStreaming={isStreaming && isLatest}
                         />
                       </div>
                     </div>
-                  </div>
+                  </article>
                 );
               })}
               <div ref={bottomRef} />
             </div>
-          )}
 
-          {/* Bottom Neo Task Bar */}
-          <div className="composer-zone">
-            <div className="composer-box">
-              <textarea
-                className="composer-textarea"
-                rows={1}
-                placeholder="Ask Neo to browse the web, find a deal, check your inbox, or plan something..."
-                value={input}
-                onChange={(e) => setInput(e.target.value)}
-                onKeyDown={handleKeyDown}
-              />
-              <div className="composer-tools">
+            {/* Bottom Floating Command Bar */}
+            <div className="neo-bottom-command">
+              <div className="neo-omnibar-shell compact">
+                <textarea
+                  rows={1}
+                  className="neo-omnibar-textarea"
+                  placeholder="Give Neo a follow-up task..."
+                  value={input}
+                  onChange={(e) => setInput(e.target.value)}
+                  onKeyDown={handleKeyDown}
+                />
                 {isStreaming ? (
                   <button
                     type="button"
-                    className="composer-send-btn"
+                    className="neo-omnibar-go stop"
                     onClick={() => {
                       abortRef.current?.abort();
                       setIsStreaming(false);
                     }}
-                    title="Stop Neo"
                   >
-                    <Square size={15} fill="currentColor" />
+                    <Square size={13} fill="currentColor" />
+                    <span>Halt</span>
                   </button>
                 ) : (
                   <button
                     type="button"
-                    className="composer-send-btn"
+                    className="neo-omnibar-go"
                     disabled={!input.trim()}
                     onClick={() => void runMission()}
-                    title="Dispatch Neo"
                   >
-                    <Send size={16} />
+                    <span>Run</span>
+                    <ArrowUpRight size={15} />
                   </button>
                 )}
               </div>
             </div>
-            <div className="composer-status-footer">
-              <span>Neo Autonomous Mode</span>
-              <span className="dot-sep">•</span>
-              <span>Powered by {selectedModel.name}</span>
-              <span className="dot-sep">•</span>
-              <span>{neoTaskCost} tokens per mission</span>
-              <span className="dot-sep">•</span>
-              <span>Safe Sandbox (never buys or sends without approval)</span>
-            </div>
-          </div>
-        </div>
-
-        {/* RIGHT COLUMN: Live Neo Browser / Deal Radar / Inbox Viewport */}
-        <aside className="neo-inspector-column" aria-label="Neo Live Workspace">
-          <div className="neo-inspector-tabs">
-            <button
-              type="button"
-              className={`neo-inspector-tab ${
-                inspectorTab === 'browser' ? 'active' : ''
-              }`}
-              onClick={() => setInspectorTab('browser')}
-            >
-              <Globe size={13} />
-              <span>Live Browser</span>
-            </button>
-            <button
-              type="button"
-              className={`neo-inspector-tab ${
-                inspectorTab === 'deals' ? 'active' : ''
-              }`}
-              onClick={() => setInspectorTab('deals')}
-            >
-              <Tag size={13} />
-              <span>Deal Radar</span>
-            </button>
-            <button
-              type="button"
-              className={`neo-inspector-tab ${
-                inspectorTab === 'inbox' ? 'active' : ''
-              }`}
-              onClick={() => setInspectorTab('inbox')}
-            >
-              <Mail size={13} />
-              <span>Inbox ({emails.filter((e) => !e.replied).length})</span>
-            </button>
           </div>
 
-          {inspectorTab === 'browser' && (
-            <div className="neo-inspector-body">
-              <div className="neo-url-bar">
-                <Globe size={13} color="#38bdf8" />
-                <span>{browserUrl}</span>
-              </div>
-
-              <div className="neo-live-card">
-                <div
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '7px',
-                    fontSize: '12px',
-                    fontWeight: 700,
-                    color: '#67e8f9',
-                    marginBottom: '8px',
-                  }}
-                >
-                  <Zap size={14} />
-                  <span>Live Agent Activity Stream</span>
+          {/* RIGHT PANE: Floating Cobalt-Glass Device Viewport */}
+          <aside className="neo-device-pane" aria-label="Neo Live Viewport">
+            <div className="neo-device-window">
+              <div className="neo-device-chrome">
+                <div className="neo-traffic-dots">
+                  <span />
+                  <span />
+                  <span />
                 </div>
-                <div
-                  style={{
-                    display: 'flex',
-                    flexDirection: 'column',
-                    gap: '7px',
-                    fontFamily: 'var(--font-mono)',
-                    fontSize: '11.5px',
-                    color: 'var(--text-secondary)',
-                  }}
-                >
-                  {browserLogs.map((line, i) => (
-                    <div key={i}>{line}</div>
-                  ))}
-                </div>
-              </div>
-
-              <div className="neo-live-card">
-                <div
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '7px',
-                    fontSize: '12px',
-                    fontWeight: 700,
-                    marginBottom: '8px',
-                  }}
-                >
-                  <Package size={14} color="#a78bfa" />
-                  <span>Tracked Deliveries &amp; Reminders</span>
-                </div>
-                <div style={{ fontSize: '12.5px', color: 'var(--text-secondary)' }}>
-                  <div style={{ marginBottom: '6px' }}>
-                    <strong style={{ color: '#fff' }}>Keychron Q1 Max</strong> — Out
-                    for delivery via UPS (2:15 PM – 4:15 PM)
-                  </div>
-                  <div>
-                    <strong style={{ color: '#fff' }}>3:00 PM Today</strong> — Q4
-                    Launch Deck Partner Sign-off
-                  </div>
+                <div className="neo-device-tabs">
+                  <button
+                    type="button"
+                    className={stageTab === 'browser' ? 'active' : ''}
+                    onClick={() => setStageTab('browser')}
+                  >
+                    <Globe size={12} />
+                    <span>Browser</span>
+                  </button>
+                  <button
+                    type="button"
+                    className={stageTab === 'deals' ? 'active' : ''}
+                    onClick={() => setStageTab('deals')}
+                  >
+                    <Tag size={12} />
+                    <span>Deals</span>
+                  </button>
+                  <button
+                    type="button"
+                    className={stageTab === 'inbox' ? 'active' : ''}
+                    onClick={() => setStageTab('inbox')}
+                  >
+                    <Mail size={12} />
+                    <span>Inbox ({emails.filter((e) => !e.replied).length})</span>
+                  </button>
                 </div>
               </div>
-            </div>
-          )}
 
-          {inspectorTab === 'deals' && (
-            <div className="neo-inspector-body">
-              {deals.map((deal) => (
-                <div key={deal.id} className="neo-live-card">
-                  <div
-                    style={{
-                      display: 'flex',
-                      justifyContent: 'space-between',
-                      alignItems: 'center',
-                      marginBottom: '6px',
-                    }}
-                  >
-                    <span style={{ fontSize: '11.5px', color: '#67e8f9', fontWeight: 600 }}>
-                      {deal.store}
-                    </span>
-                    <span className="routed-via-badge">{deal.badge}</span>
-                  </div>
+              <div className="neo-device-address">{browserUrl}</div>
 
-                  <div style={{ fontWeight: 700, fontSize: '13.5px', marginBottom: '6px' }}>
-                    {deal.product}
-                  </div>
-
-                  <div
-                    style={{
-                      display: 'flex',
-                      alignItems: 'baseline',
-                      gap: '8px',
-                      marginBottom: '10px',
-                    }}
-                  >
-                    <span style={{ fontSize: '18px', fontWeight: 800, color: '#34d399' }}>
-                      {deal.dealPrice}
-                    </span>
-                    <span
-                      style={{
-                        fontSize: '12.5px',
-                        textDecoration: 'line-through',
-                        color: 'var(--text-muted)',
-                      }}
-                    >
-                      {deal.originalPrice}
-                    </span>
-                    <span style={{ fontSize: '11.5px', color: '#fbbf24', fontWeight: 600 }}>
-                      {deal.savings}
-                    </span>
-                  </div>
-
-                  <div style={{ display: 'flex', gap: '6px' }}>
-                    <button
-                      type="button"
-                      className="btn-outline"
-                      style={{ flex: 1, padding: '6px 10px', fontSize: '12px' }}
-                      onClick={() => {
-                        void navigator.clipboard.writeText(deal.couponCode);
-                        setCopiedCode(deal.id);
-                        onToast(`Copied code ${deal.couponCode}`);
-                        setTimeout(() => setCopiedCode(null), 1500);
-                      }}
-                    >
-                      {copiedCode === deal.id ? (
-                        <Check size={13} color="#34d399" />
-                      ) : (
-                        <Copy size={13} />
-                      )}
-                      <span>{deal.couponCode}</span>
-                    </button>
-                    <button
-                      type="button"
-                      className="btn-primary"
-                      style={{ flex: 1, padding: '6px 10px', fontSize: '12px' }}
-                      onClick={() =>
-                        void runMission(
-                          `Verify stock, shipping cost, and return policy for ${deal.product} at ${deal.store} (${deal.dealPrice} with code ${deal.couponCode}).`
-                        )
-                      }
-                    >
-                      <Sparkles size={13} />
-                      <span>Inspect</span>
-                    </button>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-
-          {inspectorTab === 'inbox' && (
-            <div className="neo-inspector-body">
-              {emails.map((em) => (
-                <div key={em.id} className="neo-live-card">
-                  <div
-                    style={{
-                      display: 'flex',
-                      justifyContent: 'space-between',
-                      alignItems: 'center',
-                      marginBottom: '4px',
-                    }}
-                  >
-                    <span style={{ fontWeight: 700, fontSize: '12.5px' }}>
-                      {em.sender}
-                    </span>
-                    <span style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
-                      {em.time}
-                    </span>
-                  </div>
-                  <div
-                    style={{
-                      fontSize: '13px',
-                      fontWeight: 600,
-                      color: '#e9d5ff',
-                      marginBottom: '5px',
-                    }}
-                  >
-                    {em.subject}
-                  </div>
-                  <p
-                    style={{
-                      margin: '0 0 10px',
-                      fontSize: '12px',
-                      color: 'var(--text-secondary)',
-                    }}
-                  >
-                    {em.preview}
-                  </p>
-
-                  {em.replied ? (
-                    <div
-                      style={{
-                        fontSize: '11.5px',
-                        color: '#34d399',
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: '5px',
-                      }}
-                    >
-                      <CheckCircle2 size={13} />
-                      <span>Neo queued reply: “{em.suggestedReply}”</span>
+              <div className="neo-device-content">
+                {stageTab === 'browser' && (
+                  <>
+                    <div className="neo-stage-box">
+                      <div className="neo-stage-heading">
+                        <Zap size={13} color="#00e5ff" />
+                        <span>LIVE TELEMETRY</span>
+                      </div>
+                      <div className="neo-log-lines">
+                        {browserLogs.map((l, i) => (
+                          <div key={i}>{l}</div>
+                        ))}
+                      </div>
                     </div>
-                  ) : (
-                    <div style={{ display: 'flex', gap: '6px' }}>
-                      <button
-                        type="button"
-                        className="btn-primary"
-                        style={{ flex: 1, padding: '6px 10px', fontSize: '11.5px' }}
-                        onClick={() => {
-                          setEmails((prev) =>
-                            prev.map((x) =>
-                              x.id === em.id ? { ...x, replied: true } : x
-                            )
-                          );
-                          onToast(`Simulated reply sent to ${em.sender.trim()}`);
+
+                    <div className="neo-stage-box">
+                      <div className="neo-stage-heading">
+                        <Package size={13} color="#38bdf8" />
+                        <span>WATCHED DELIVERIES</span>
+                      </div>
+                      <p className="neo-stage-copy">
+                        <strong>Keychron Q1 Max</strong> — Out for delivery via
+                        UPS (#1Z999AA101), arriving 2:15 – 4:15 PM.
+                      </p>
+                    </div>
+                  </>
+                )}
+
+                {stageTab === 'deals' &&
+                  deals.map((deal) => (
+                    <div key={deal.id} className="neo-stage-box">
+                      <div
+                        style={{
+                          display: 'flex',
+                          justifyContent: 'space-between',
+                          marginBottom: '4px',
                         }}
                       >
-                        <Check size={12} />
-                        <span>Approve Quick Reply</span>
-                      </button>
-                      <button
-                        type="button"
-                        className="btn-outline"
-                        style={{ padding: '6px 10px', fontSize: '11.5px' }}
-                        onClick={() =>
-                          void runMission(
-                            `Read this email from ${em.sender.trim()} ("${em.subject}: ${em.preview}") and write two polished reply options for me.`
-                          )
-                        }
-                      >
-                        <span>Draft with Neo</span>
-                      </button>
+                        <span className="neo-store-label">{deal.store}</span>
+                        <span className="neo-cyan-tag">{deal.badge}</span>
+                      </div>
+                      <div className="neo-deal-name">{deal.product}</div>
+                      <div className="neo-deal-prices">
+                        <span className="neo-price-highlight">
+                          {deal.dealPrice}
+                        </span>
+                        <span className="neo-price-old">
+                          {deal.originalPrice}
+                        </span>
+                        <span className="neo-savings-pill">{deal.savings}</span>
+                      </div>
+                      <div style={{ display: 'flex', gap: '6px', marginTop: '10px' }}>
+                        <button
+                          type="button"
+                          className="neo-ghost-cyan-btn"
+                          onClick={() => {
+                            void navigator.clipboard.writeText(deal.couponCode);
+                            setCopiedCode(deal.id);
+                            onToast(`Copied promo code ${deal.couponCode}`);
+                            setTimeout(() => setCopiedCode(null), 1500);
+                          }}
+                        >
+                          {copiedCode === deal.id ? (
+                            <Check size={12} />
+                          ) : (
+                            <Copy size={12} />
+                          )}
+                          <span>{deal.couponCode}</span>
+                        </button>
+                        <button
+                          type="button"
+                          className="neo-blue-btn"
+                          style={{ flex: 1, justifyContent: 'center' }}
+                          onClick={() =>
+                            void runMission(
+                              `Inspect shipping speed, return policy, and price match options for ${deal.product} at ${deal.store} (${deal.dealPrice} with code ${deal.couponCode}).`
+                            )
+                          }
+                        >
+                          <Sparkles size={12} />
+                          <span>Verify Offer</span>
+                        </button>
+                      </div>
                     </div>
-                  )}
-                </div>
-              ))}
+                  ))}
+
+                {stageTab === 'inbox' &&
+                  emails.map((em) => (
+                    <div key={em.id} className="neo-stage-box">
+                      <div
+                        style={{
+                          display: 'flex',
+                          justifyContent: 'space-between',
+                          marginBottom: '3px',
+                        }}
+                      >
+                        <strong style={{ fontSize: '12.5px', color: '#f8fafc' }}>
+                          {em.sender}
+                        </strong>
+                        <span style={{ fontSize: '11px', color: '#64748b' }}>
+                          {em.time}
+                        </span>
+                      </div>
+                      <div
+                        style={{
+                          fontSize: '12.5px',
+                          color: '#7dd3fc',
+                          fontWeight: 600,
+                          marginBottom: '5px',
+                        }}
+                      >
+                        {em.subject}
+                      </div>
+                      <p className="neo-stage-copy">{em.preview}</p>
+                      {em.replied ? (
+                        <div
+                          style={{
+                            marginTop: '8px',
+                            fontSize: '11.5px',
+                            color: '#00e5ff',
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: '5px',
+                          }}
+                        >
+                          <CheckCircle2 size={13} />
+                          <span>Queued: “{em.suggestedReply}”</span>
+                        </div>
+                      ) : (
+                        <div style={{ display: 'flex', gap: '6px', marginTop: '9px' }}>
+                          <button
+                            type="button"
+                            className="neo-blue-btn"
+                            style={{ flex: 1, justifyContent: 'center' }}
+                            onClick={() => {
+                              setEmails((prev) =>
+                                prev.map((x) =>
+                                  x.id === em.id ? { ...x, replied: true } : x
+                                )
+                              );
+                              onToast(`Simulated reply queued for ${em.sender}`);
+                            }}
+                          >
+                            <Check size={12} />
+                            <span>Approve Reply</span>
+                          </button>
+                          <button
+                            type="button"
+                            className="neo-ghost-cyan-btn"
+                            onClick={() =>
+                              void runMission(
+                                `Read this email from ${em.sender} ("${em.subject}: ${em.preview}") and write two concise reply options.`
+                              )
+                            }
+                          >
+                            <span>Custom</span>
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  ))}
+              </div>
             </div>
-          )}
-        </aside>
-      </div>
+          </aside>
+        </div>
+      )}
     </div>
   );
 }
