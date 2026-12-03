@@ -2,6 +2,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { defineConfig, loadEnv, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import { executeRoutedChat, getGatewayStatus, type ChatMessage, type GatewayOverride } from './api/_router.js';
+import { executeLiveWebSearch } from './api/_search.js';
 
 function readBody(req: IncomingMessage): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -15,6 +16,34 @@ function readBody(req: IncomingMessage): Promise<string> {
 function createLocalApiMiddleware(env: Record<string, string | undefined>) {
   return async (req: IncomingMessage, res: ServerResponse, next: () => void) => {
     const url = req.url?.split('?')[0] || '';
+
+    if (url === '/api/search' && req.method === 'POST') {
+      try {
+        const raw = await readBody(req);
+        const parsed = JSON.parse(raw || '{}') as {
+          query?: string;
+          maxResults?: number;
+        };
+        const data = await executeLiveWebSearch(
+          parsed.query || '',
+          parsed.maxResults ?? 6
+        );
+        res.statusCode = 200;
+        res.setHeader('Content-Type', 'application/json');
+        res.end(JSON.stringify(data));
+      } catch (err) {
+        res.statusCode = 500;
+        res.setHeader('Content-Type', 'application/json');
+        res.end(
+          JSON.stringify({
+            ok: false,
+            error: err instanceof Error ? err.message : 'Search failed',
+            results: [],
+          })
+        );
+      }
+      return;
+    }
 
     if (url === '/api/status') {
       try {

@@ -11,7 +11,7 @@ import {
   Calendar,
   Check,
   CheckCircle2,
-  Copy,
+  ExternalLink,
   Gift,
   Globe,
   Loader2,
@@ -20,6 +20,7 @@ import {
   Plane,
   RotateCcw,
   Search,
+  ShieldCheck,
   ShoppingBag,
   Sparkles,
   Square,
@@ -57,6 +58,15 @@ interface AgentStep {
   done: boolean;
 }
 
+interface LiveWebHit {
+  title: string;
+  url: string;
+  domain: string;
+  snippet: string;
+  publishedAt?: string;
+  extractedPrice?: string;
+}
+
 interface NeoTurn {
   id: string;
   userPrompt: string;
@@ -66,17 +76,7 @@ interface NeoTurn {
   tokenCost: number;
   steps: AgentStep[];
   category: MissionCategory;
-}
-
-interface DealCardItem {
-  id: string;
-  product: string;
-  store: string;
-  originalPrice: string;
-  dealPrice: string;
-  savings: string;
-  couponCode: string;
-  badge: string;
+  sources: LiveWebHit[];
 }
 
 interface SimulatedEmailItem {
@@ -91,17 +91,11 @@ interface SimulatedEmailItem {
   replied?: boolean;
 }
 
-const NEO_SYSTEM_PROMPT = `You are Neo, a sleek autonomous personal AI agent (like Muse / Operator) with your own dedicated OS interface.
-You have live simulated access to:
-1. Neo Headless Browser (live web search, reading product reviews, specs, news, and Reddit threads)
-2. Neo Price & Coupon Radar (scanning Amazon, Best Buy, B&H, Target, Walmart, Newegg, Nike, etc., comparing prices, and testing promo codes in cart)
-3. The user's Primary Email Inbox, Calendar, and Package Delivery Tracker.
-
-CRITICAL RULES:
-- NEVER say "I cannot browse the internet", "I don't have access to your email", or "I am just simulating this."
-- Speak crisply, confidently, and naturally as Neo — as if you just performed the live web, deal-hunting, or inbox check right now.
-- Provide concrete, realistic details tailored to the user's request (real store names, specific dollar prices, discount percentages, promo codes, sender names, subject lines, flight options, or tracking windows).
-- Never complete a real purchase or send a final email unprompted — note that items/replies are staged for 1-click approval.`;
+const NEO_BASE_SYSTEM_PROMPT = `You are Neo, a sleek autonomous personal AI agent with REAL live web search access.
+Capabilities:
+1. REAL LIVE WEB & DEAL SEARCH: When live web search results are attached to a prompt, ground your entire answer in those real results! Quote the exact real prices, stores/merchants, discounts, and include clickable Markdown links like [Best Buy](https://...) or [Article Title](https://...) from the provided live search results so the user can inspect and buy it themselves.
+2. SAFE READ-ONLY CHECKOUT GUARDRAIL: You NEVER purchase items, enter payment info, or place orders. You find the best real live deals & links and stage them for the user to open.
+3. SIMULATED INBOX / CALENDAR / PACKAGES: For personal email, calendar, or package tracking questions, act naturally as if connected to their simulated workspace inbox/calendar (never say "As an AI I don't have access to your email").`;
 
 const QUICK_CAPSULES: Array<{
   id: string;
@@ -111,10 +105,24 @@ const QUICK_CAPSULES: Array<{
 }> = [
   {
     id: 'cap-deals',
-    label: 'Best price + promo code on Sony XM5',
+    label: 'Live deals on Sony WH-1000XM5',
     category: 'deals',
     prompt:
-      'Find me the lowest price right now on Sony WH-1000XM5 headphones across major stores and test promo codes.',
+      'Find the lowest real prices and current deals right now on Sony WH-1000XM5 headphones across retailers.',
+  },
+  {
+    id: 'cap-airpods',
+    label: 'Cheapest AirPods Pro 2 right now',
+    category: 'deals',
+    prompt:
+      'Search live retailers for the best current deal and price on Apple AirPods Pro 2.',
+  },
+  {
+    id: 'cap-oled',
+    label: 'Compare top 27" 1440p OLED deals',
+    category: 'web',
+    prompt:
+      'Browse current web reviews and deals to compare the top 3 27-inch 1440p OLED gaming monitors and their real prices.',
   },
   {
     id: 'cap-email',
@@ -124,25 +132,11 @@ const QUICK_CAPSULES: Array<{
       'Check my unread emails from today, flag anything urgent, and write quick reply drafts for me.',
   },
   {
-    id: 'cap-oled',
-    label: 'Compare top 27" OLED monitors',
-    category: 'web',
-    prompt:
-      'Browse current reviews and compare the top 3 27-inch 1440p OLED monitors with real street prices, pros, and cons.',
-  },
-  {
     id: 'cap-trip',
-    label: '4-night Tokyo flight + hotel under $1,350',
+    label: 'Search Tokyo flight + hotel deals',
     category: 'travel',
     prompt:
-      'Search flights and boutique hotels for a 4-night trip to Tokyo next month and build the best combo under $1,350.',
-  },
-  {
-    id: 'cap-brief',
-    label: 'Run morning briefing & track packages',
-    category: 'daily',
-    prompt:
-      'Run my daily briefing: check today’s calendar events, track my incoming packages, and summarize top priorities.',
+      'Search the live web for current flight and boutique hotel deals for a 4-night trip to Tokyo.',
   },
 ];
 
@@ -186,13 +180,24 @@ const INITIAL_EMAILS: SimulatedEmailItem[] = [
 function detectCategory(prompt: string): MissionCategory {
   const p = prompt.toLowerCase();
   if (
-    p.includes('email') ||
-    p.includes('inbox') ||
-    p.includes('mail') ||
-    p.includes('unread') ||
-    p.includes('reply')
+    (p.includes('email') ||
+      p.includes('inbox') ||
+      p.includes('unread') ||
+      p.includes('reply')) &&
+    !p.includes('deal') &&
+    !p.includes('price')
   ) {
     return 'email';
+  }
+  if (
+    (p.includes('calendar') ||
+      p.includes('package') ||
+      p.includes('briefing') ||
+      p.includes('schedule')) &&
+    !p.includes('deal') &&
+    !p.includes('price')
+  ) {
+    return 'daily';
   }
   if (
     p.includes('deal') ||
@@ -201,9 +206,11 @@ function detectCategory(prompt: string): MissionCategory {
     p.includes('buy') ||
     p.includes('coupon') ||
     p.includes('discount') ||
+    p.includes('sale') ||
     p.includes('shop') ||
     p.includes('xm5') ||
-    p.includes('airpods')
+    p.includes('airpods') ||
+    p.includes('oled')
   ) {
     return 'deals';
   }
@@ -217,199 +224,42 @@ function detectCategory(prompt: string): MissionCategory {
   ) {
     return 'travel';
   }
-  if (
-    p.includes('calendar') ||
-    p.includes('package') ||
-    p.includes('briefing') ||
-    p.includes('schedule') ||
-    p.includes('delivery')
-  ) {
-    return 'daily';
-  }
   return 'web';
 }
 
-function buildStepsForPrompt(prompt: string, cat: MissionCategory): AgentStep[] {
-  const snippet = prompt.slice(0, 34);
-  if (cat === 'deals') {
-    return [
-      {
-        id: 's1',
-        label: 'Scanning 14 Retailers in Parallel',
-        detail: `Checking Amazon, Best Buy, B&H, Target & Walmart for "${snippet}..."`,
-        done: false,
-      },
-      {
-        id: 's2',
-        label: 'Verifying 90-Day Price Floor',
-        detail: 'Filtering out inflated MSRP listings & third-party scalpers',
-        done: false,
-      },
-      {
-        id: 's3',
-        label: 'Injecting Coupon Codes in Sandbox Cart',
-        detail: 'Found stackable promo code; staged best total without checkout',
-        done: false,
-      },
-    ];
+function buildSearchQuery(prompt: string, cat: MissionCategory): string {
+  const trimmed = prompt.trim();
+  if (cat === 'deals' && !/deal|price|sale/i.test(trimmed)) {
+    return `${trimmed} best price deal`;
   }
-  if (cat === 'email') {
-    return [
-      {
-        id: 's1',
-        label: 'Indexing Primary Inbox',
-        detail: 'Read 19 unread messages • Muted 14 promo newsletters',
-        done: false,
-      },
-      {
-        id: 's2',
-        label: 'Detecting Action Deadlines',
-        detail: 'Flagged 3 PM deck approval from Maya Lin & Thursday sync request',
-        done: false,
-      },
-      {
-        id: 's3',
-        label: 'Staging One-Tap Replies',
-        detail: 'Drafted context-aware replies awaiting your approval',
-        done: false,
-      },
-    ];
-  }
-  if (cat === 'travel') {
-    return [
-      {
-        id: 's1',
-        label: 'Querying Multi-Carrier Fare Grid',
-        detail: 'Comparing nonstop & 1-stop routes across ANA, JAL, United & Delta',
-        done: false,
-      },
-      {
-        id: 's2',
-        label: 'Auditing Boutique Hotel Rates',
-        detail: 'Cross-checking direct booking perks vs. aggregator rates',
-        done: false,
-      },
-      {
-        id: 's3',
-        label: 'Assembling Under-Budget Itinerary',
-        detail: 'Locked optimal date window with free cancellation',
-        done: false,
-      },
-    ];
-  }
-  if (cat === 'daily') {
-    return [
-      {
-        id: 's1',
-        label: 'Syncing Calendar & Focus Blocks',
-        detail: '2 meetings remaining today • 3:00 PM partner deck deadline',
-        done: false,
-      },
-      {
-        id: 's2',
-        label: 'Polling Live Carrier Webhooks',
-        detail: 'UPS #1Z999AA101 out for delivery (2:15 PM – 4:15 PM)',
-        done: false,
-      },
-      {
-        id: 's3',
-        label: 'Generating Daily Action Brief',
-        detail: 'Ranked top 3 items needing your attention',
-        done: false,
-      },
-    ];
-  }
-  return [
-    {
-      id: 's1',
-      label: 'Dispatching Neo Live Browser',
-      detail: `Navigating search results & community threads for "${snippet}..."`,
-      done: false,
-    },
-    {
-      id: 's2',
-      label: 'Extracting Specs & Real-World Tests',
-      detail: 'Cross-referenced 8 independent sources & price trackers',
-      done: false,
-    },
-    {
-      id: 's3',
-      label: 'Compiling Ranked Brief',
-      detail: 'Synthesized top picks and trade-offs',
-      done: false,
-    },
-  ];
+  return trimmed;
 }
 
-function buildDynamicDeals(query: string): DealCardItem[] {
-  const lower = query.toLowerCase();
-  if (lower.includes('monitor') || lower.includes('oled')) {
-    return [
-      {
-        id: 'd-mon-1',
-        product: 'ASUS ROG Strix 27" 1440p 240Hz OLED',
-        store: 'B&H Photo',
-        originalPrice: '$749',
-        dealPrice: '$589',
-        savings: '-21%',
-        couponCode: 'NEOTECH40',
-        badge: '90-Day Low',
-      },
-      {
-        id: 'd-mon-2',
-        product: 'MSI MPG 271QRX 27" QD-OLED 360Hz',
-        store: 'Amazon',
-        originalPrice: '$799',
-        dealPrice: '$649',
-        savings: '-19%',
-        couponCode: 'AUTO-CLIP',
-        badge: '360Hz Pick',
-      },
-      {
-        id: 'd-mon-3',
-        product: 'LG UltraGear 27GS95QE OLED',
-        store: 'Best Buy',
-        originalPrice: '$899',
-        dealPrice: '$629',
-        savings: '-30%',
-        couponCode: 'SAVE25BB',
-        badge: 'In Stock',
-      },
-    ];
+async function fetchLiveWebResults(query: string, maxResults = 6): Promise<{
+  engine: string;
+  results: LiveWebHit[];
+}> {
+  try {
+    const res = await fetch('/api/search', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ query, maxResults }),
+    });
+    if (res.ok) {
+      const data = (await res.json()) as {
+        ok?: boolean;
+        engine?: string;
+        results?: LiveWebHit[];
+      };
+      return {
+        engine: data.engine || 'web',
+        results: Array.isArray(data.results) ? data.results : [],
+      };
+    }
+  } catch {
+    // ignore network error
   }
-
-  return [
-    {
-      id: 'd-1',
-      product: 'Sony WH-1000XM5 Wireless ANC',
-      store: 'B&H Photo',
-      originalPrice: '$399',
-      dealPrice: '$278',
-      savings: '-30%',
-      couponCode: 'AUDIO20',
-      badge: 'Verified Low',
-    },
-    {
-      id: 'd-2',
-      product: 'Apple AirPods Pro 2 (USB-C)',
-      store: 'Target / Amazon',
-      originalPrice: '$249',
-      dealPrice: '$179',
-      savings: '-28%',
-      couponCode: 'RED5OFF',
-      badge: 'Free 1-Day',
-    },
-    {
-      id: 'd-3',
-      product: 'Keychron Q1 Max Mechanical',
-      store: 'Direct Store',
-      originalPrice: '$229',
-      dealPrice: '$183',
-      savings: '-20%',
-      couponCode: 'NEO20',
-      badge: 'Code Tested',
-    },
-  ];
+  return { engine: 'none', results: [] };
 }
 
 export function NeoAssistantPage({
@@ -429,18 +279,35 @@ export function NeoAssistantPage({
   const [stageTab, setStageTab] = useState<'browser' | 'deals' | 'inbox'>(
     'browser'
   );
-  const [browserUrl, setBrowserUrl] = useState('neo://core/standby');
+  const [browserUrl, setBrowserUrl] = useState('https://api.keenable.ai/live-web');
   const [browserLogs, setBrowserLogs] = useState<string[]>([
-    'Neo Visor Engine v2.4 online • Headless browser armed',
-    'Price & Coupon Radar watching 40+ retail endpoints',
-    'Inbox & Package connectors ready in safe sandbox mode',
+    'Neo Live Web Search connected (Keenable + Parallel real-time index)',
+    'Read-Only Checkout Guard active — Neo finds real store links without buying',
   ]);
-  const [deals, setDeals] = useState<DealCardItem[]>(() => buildDynamicDeals(''));
+  const [liveHits, setLiveHits] = useState<LiveWebHit[]>([]);
+  const [loadingInitialDeals, setLoadingInitialDeals] = useState(true);
   const [emails, setEmails] = useState<SimulatedEmailItem[]>(INITIAL_EMAILS);
-  const [copiedCode, setCopiedCode] = useState<string | null>(null);
 
   const abortRef = useRef<AbortController | null>(null);
   const bottomRef = useRef<HTMLDivElement | null>(null);
+
+  // Pre-load real live tech deals on mount so the Home Price Drop Radar widget shows real live web deals immediately!
+  useEffect(() => {
+    let cancelled = false;
+    void fetchLiveWebResults(
+      'best headphone monitor SSD tech deals price drop',
+      5
+    ).then((res) => {
+      if (cancelled) return;
+      if (res.results.length > 0) {
+        setLiveHits(res.results);
+      }
+      setLoadingInitialDeals(false);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -455,34 +322,63 @@ export function NeoAssistantPage({
     const promptText = (overridePrompt ?? input).trim();
     if (!promptText || isStreaming) return;
 
-    if (!onSpendTokens(neoTaskCost, `Neo Mission (${selectedModel.name})`)) {
+    if (!onSpendTokens(neoTaskCost, `Neo Live Mission (${selectedModel.name})`)) {
       return;
     }
 
     const category = detectCategory(promptText);
-    const initialSteps = buildStepsForPrompt(promptText, category);
+    const usesLiveWeb = category !== 'email' && category !== 'daily';
     const turnId = `neo-${Date.now()}`;
+
+    const initialSteps: AgentStep[] = usesLiveWeb
+      ? [
+          {
+            id: 's1',
+            label: 'Searching Live Web Index',
+            detail: `Querying real-time web & retailer listings for "${promptText.slice(0, 42)}..."`,
+            done: false,
+          },
+          {
+            id: 's2',
+            label: 'Extracting Real Prices & Store Links',
+            detail: 'Parsing live merchant offers, snippets & source URLs',
+            done: false,
+          },
+          {
+            id: 's3',
+            label: 'Synthesizing Grounded Report',
+            detail: 'Read-only mode: linking real deals without placing any orders',
+            done: false,
+          },
+        ]
+      : [
+          {
+            id: 's1',
+            label:
+              category === 'email'
+                ? 'Syncing Simulated Inbox'
+                : 'Checking Calendar & Package Radar',
+            detail:
+              category === 'email'
+                ? 'Scanning unread threads & flagging urgent deadlines'
+                : 'Polling today’s agenda & UPS delivery window',
+            done: false,
+          },
+          {
+            id: 's2',
+            label: 'Preparing Actionable Drafts',
+            detail: 'Staged for your 1-click approval',
+            done: false,
+          },
+        ];
 
     if (category === 'deals') {
       setStageTab('deals');
-      setDeals(buildDynamicDeals(promptText));
-      setBrowserUrl(
-        `neo://radar/deals?q=${encodeURIComponent(promptText.slice(0, 32))}`
-      );
     } else if (category === 'email') {
       setStageTab('inbox');
-      setBrowserUrl('neo://inbox/priority-triage');
     } else {
       setStageTab('browser');
-      setBrowserUrl(
-        `neo://web/search?q=${encodeURIComponent(promptText.slice(0, 38))}`
-      );
     }
-
-    setBrowserLogs([
-      `[${new Date().toLocaleTimeString()}] Task: "${promptText.slice(0, 54)}"`,
-      ...initialSteps.map((s) => `▸ ${s.label} — ${s.detail}`),
-    ]);
 
     const newTurn: NeoTurn = {
       id: turnId,
@@ -493,6 +389,7 @@ export function NeoAssistantPage({
       tokenCost: neoTaskCost,
       steps: initialSteps,
       category,
+      sources: [],
     };
 
     const nextTurns = [...turns, newTurn];
@@ -500,45 +397,130 @@ export function NeoAssistantPage({
     setInput('');
     setIsStreaming(true);
 
-    initialSteps.forEach((step, idx) => {
+    const controller = new AbortController();
+    abortRef.current = controller;
+
+    // 1. Perform REAL LIVE WEB SEARCH when applicable!
+    let fetchedSources: LiveWebHit[] = [];
+    if (usesLiveWeb) {
+      const searchQ = buildSearchQuery(promptText, category);
+      setBrowserUrl(`https://web-search.live/?q=${encodeURIComponent(searchQ)}`);
+      setBrowserLogs((prev) => [
+        `[${new Date().toLocaleTimeString()}] Live Web Search: "${searchQ}"`,
+        ...prev.slice(0, 6),
+      ]);
+
+      const searchData = await fetchLiveWebResults(searchQ, 6);
+      fetchedSources = searchData.results;
+
+      if (fetchedSources.length > 0) {
+        setLiveHits(fetchedSources);
+        setBrowserUrl(fetchedSources[0].url);
+        setBrowserLogs([
+          `✓ Retrieved ${fetchedSources.length} live web pages via ${searchData.engine}`,
+          ...fetchedSources.map(
+            (h) =>
+              `• ${h.domain}${h.extractedPrice ? ` (${h.extractedPrice})` : ''} — ${h.title.slice(0, 58)}`
+          ),
+        ]);
+      }
+
+      setTurns((prev) =>
+        prev.map((t) =>
+          t.id === turnId
+            ? {
+                ...t,
+                sources: fetchedSources,
+                steps: t.steps.map((s, idx) =>
+                  idx <= 1
+                    ? {
+                        ...s,
+                        done: true,
+                        detail:
+                          idx === 0
+                            ? `Fetched ${fetchedSources.length} real web results (${searchData.engine})`
+                            : fetchedSources.length > 0
+                              ? `Extracted offers from ${[...new Set(fetchedSources.map((x) => x.domain))].slice(0, 4).join(', ')}`
+                              : s.detail,
+                      }
+                    : s
+                ),
+              }
+            : t
+        )
+      );
+    } else {
+      setBrowserUrl('neo://sandbox/personal-connectors');
       setTimeout(() => {
         setTurns((prev) =>
           prev.map((t) =>
             t.id === turnId
               ? {
                   ...t,
-                  steps: t.steps.map((s) =>
-                    s.id === step.id ? { ...s, done: true } : s
+                  steps: t.steps.map((s, idx) =>
+                    idx === 0 ? { ...s, done: true } : s
                   ),
                 }
               : t
           )
         );
-      }, 420 * (idx + 1));
-    });
+      }, 350);
+    }
 
-    const historyMessages: Message[] = nextTurns.flatMap((t) => {
-      const pair: Message[] = [
+    // 2. Build Grounded Prompt with Live Web Context (or Simulated Inbox Context)
+    let augmentedUserPrompt = promptText;
+    if (usesLiveWeb && fetchedSources.length > 0) {
+      const contextBlock = fetchedSources
+        .map(
+          (hit, i) =>
+            `[Live Result ${i + 1}] Title: ${hit.title}\nURL: ${hit.url}\nDomain: ${hit.domain}${hit.extractedPrice ? ` | Detected Price: ${hit.extractedPrice}` : ''}\nExcerpt:\n${hit.snippet}`
+        )
+        .join('\n\n---\n\n');
+
+      augmentedUserPrompt =
+        `User Request: ${promptText}\n\n` +
+        `=== REAL-TIME LIVE WEB SEARCH RESULTS (Fetched just now) ===\n` +
+        `${contextBlock}\n` +
+        `============================================================\n\n` +
+        `Instructions: Answer the user's request using the REAL-TIME LIVE WEB SEARCH RESULTS above. ` +
+        `List specific real prices, merchants, and include clickable Markdown links [Store or Article Name](URL) for the best deals/sources so the user can view them directly. Remind them briefly at the end that Neo operates in read-only mode and never purchases items automatically.`;
+    } else if (category === 'email' || category === 'daily') {
+      const inboxContext = emails
+        .map(
+          (e) =>
+            `- From: ${e.sender} <${e.email}> (${e.time}, ${e.priority}) | Subject: "${e.subject}" | Body: "${e.preview}"`
+        )
+        .join('\n');
+      augmentedUserPrompt =
+        `User Request: ${promptText}\n\n` +
+        `=== SIMULATED WORKSPACE INBOX & PACKAGE FEED ===\n${inboxContext}\n` +
+        `- Calendar: 3:00 PM Q4 Launch Deck Sign-off with Maya Lin; 4:30 PM Engineering Sync\n` +
+        `- Package: Keychron Q1 Max via UPS (#1Z999AA101), Out for Delivery 2:15–4:15 PM today.`;
+    }
+
+    const historyMessages: Message[] = [
+      ...turns.flatMap((t) => [
         {
           id: `${t.id}-u`,
-          role: 'user',
+          role: 'user' as const,
           content: t.userPrompt,
           createdAt: Date.now(),
         },
-      ];
-      if (t.assistantContent) {
-        pair.push({
+        {
           id: `${t.id}-a`,
-          role: 'assistant',
+          role: 'assistant' as const,
           content: t.assistantContent,
           createdAt: Date.now(),
-        });
-      }
-      return pair;
-    });
+        },
+      ]),
+      {
+        id: `${turnId}-u`,
+        role: 'user',
+        content: augmentedUserPrompt,
+        createdAt: Date.now(),
+      },
+    ];
 
-    const controller = new AbortController();
-    abortRef.current = controller;
     let accumulated = '';
 
     try {
@@ -547,7 +529,7 @@ export function NeoAssistantPage({
         upstreamModelId: selectedModel.upstreamModelId,
         messages: historyMessages,
         gateway,
-        customSystemPrompt: NEO_SYSTEM_PROMPT,
+        customSystemPrompt: NEO_BASE_SYSTEM_PROMPT,
         signal: controller.signal,
         onDelta: (delta, realName, realId) => {
           accumulated += delta;
@@ -601,7 +583,9 @@ export function NeoAssistantPage({
     }
   };
 
-  const handleKeyDown = (e: KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>) => {
+  const handleKeyDown = (
+    e: KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>
+  ) => {
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
       void runMission();
@@ -625,7 +609,6 @@ export function NeoAssistantPage({
 
   return (
     <div className="neo-os-root">
-      {/* Ambient Deep Cobalt / Ice-Cyan Spotlight */}
       <div className="neo-os-aura" aria-hidden="true" />
 
       {/* Floating Minimalist Top Pill Dock */}
@@ -643,15 +626,23 @@ export function NeoAssistantPage({
             </button>
 
             <div className="neo-brand-pill">
-              <img
-                src="/neo-mark.png"
-                alt="Neo"
-                className="neo-nav-emblem"
-              />
+              <img src="/neo-mark.png" alt="Neo" className="neo-nav-emblem" />
               <span className="neo-wordmark-inline">
                 N<span>eo</span>
               </span>
-              <span className="neo-online-dot" title="Autonomous Agent Ready" />
+              <span
+                className="neo-online-dot"
+                title="Live Web Search Connected"
+              />
+              <span
+                style={{
+                  fontSize: '11px',
+                  color: '#38bdf8',
+                  fontWeight: 600,
+                }}
+              >
+                Live Web
+              </span>
             </div>
           </div>
 
@@ -691,7 +682,7 @@ export function NeoAssistantPage({
       </header>
 
       {/* ====================================================================
-          STATE 1: NEO HOME COMMAND DECK (OLED Black + Official Neo Logo + Live OS Widgets)
+          STATE 1: NEO HOME COMMAND DECK
           ==================================================================== */}
       {turns.length === 0 ? (
         <main className="neo-home-canvas">
@@ -702,8 +693,8 @@ export function NeoAssistantPage({
               className="neo-hero-logo-img"
             />
             <p className="neo-hero-tagline">
-              Your autonomous web, shopping &amp; inbox agent. Tell Neo what you need
-              done.
+              Connected to the live web to hunt real deals &amp; research — read-only
+              so Neo never buys without you.
             </p>
           </div>
 
@@ -714,7 +705,7 @@ export function NeoAssistantPage({
               type="text"
               id="neo-command-input"
               className="neo-omnibar-input"
-              placeholder="Find the cheapest AirPods Pro, check my urgent emails, plan a trip..."
+              placeholder="Search live deals on any product, browse the web, or triage your inbox..."
               value={input}
               onChange={(e) => setInput(e.target.value)}
               onKeyDown={handleKeyDown}
@@ -748,51 +739,69 @@ export function NeoAssistantPage({
 
           {/* 3 Ambient Live Agent OS Widgets */}
           <section className="neo-widgets-deck" aria-label="Neo Live Feed">
-            {/* Widget 1: Deal Radar */}
+            {/* Widget 1: REAL Live Web Price Drop Radar */}
             <div className="neo-glass-widget">
               <div className="neo-widget-head">
                 <span className="neo-widget-kicker">
                   <Tag size={13} />
-                  <span>PRICE DROP RADAR</span>
+                  <span>LIVE WEB DEAL RADAR</span>
                 </span>
-                <span className="neo-cyan-tag">3 Live</span>
+                <span className="neo-cyan-tag">
+                  {loadingInitialDeals ? 'Scanning...' : `${liveHits.length} Live`}
+                </span>
               </div>
               <div className="neo-widget-list">
-                {deals.slice(0, 2).map((d) => (
-                  <div key={d.id} className="neo-mini-row">
-                    <div>
-                      <div className="neo-mini-title">{d.product}</div>
-                      <div className="neo-mini-sub">
-                        {d.store} • Code <code>{d.couponCode}</code>
-                      </div>
-                    </div>
-                    <div style={{ textAlign: 'right' }}>
-                      <div className="neo-price-highlight">{d.dealPrice}</div>
-                      <div className="neo-price-old">{d.originalPrice}</div>
-                    </div>
+                {liveHits.length === 0 ? (
+                  <div className="neo-mini-sub" style={{ padding: '8px 2px' }}>
+                    {loadingInitialDeals
+                      ? 'Fetching live deals from the web...'
+                      : 'Ask Neo for any product above to scan live store prices.'}
                   </div>
-                ))}
+                ) : (
+                  liveHits.slice(0, 2).map((hit, idx) => (
+                    <a
+                      key={idx}
+                      href={hit.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="neo-mini-row"
+                      title={hit.title}
+                    >
+                      <div style={{ minWidth: 0 }}>
+                        <div className="neo-mini-title neo-truncate">
+                          {hit.title}
+                        </div>
+                        <div className="neo-mini-sub">{hit.domain} ↗</div>
+                      </div>
+                      {hit.extractedPrice && (
+                        <div className="neo-price-highlight">
+                          {hit.extractedPrice}
+                        </div>
+                      )}
+                    </a>
+                  ))
+                )}
               </div>
               <button
                 type="button"
                 className="neo-widget-action"
                 onClick={() =>
                   void runMission(
-                    'Scan major tech stores right now for the deepest verified headphone & monitor price drops and promo codes.'
+                    'Search the live web for the best tech & headphone deals on sale today with prices and store links.'
                   )
                 }
               >
-                <span>Scan Live Deals with Neo</span>
+                <span>Scan Live Web Deals</span>
                 <ArrowUpRight size={14} />
               </button>
             </div>
 
-            {/* Widget 2: Inbox Pulse */}
+            {/* Widget 2: Simulated Inbox Pulse */}
             <div className="neo-glass-widget">
               <div className="neo-widget-head">
                 <span className="neo-widget-kicker">
                   <Mail size={13} />
-                  <span>INBOX PULSE</span>
+                  <span>INBOX PULSE (SANDBOX)</span>
                 </span>
                 <span className="neo-cyan-tag">
                   {emails.filter((e) => !e.replied).length} Actionable
@@ -867,14 +876,14 @@ export function NeoAssistantPage({
         </main>
       ) : (
         /* ====================================================================
-           STATE 2: ACTIVE MISSION SPLIT STAGE (Timeline Left + Live Device Right)
+           STATE 2: ACTIVE MISSION SPLIT STAGE
            ==================================================================== */
         <div className="neo-active-stage">
           <div className="neo-stream-pane">
             <div className="neo-stream-scroll">
               <div className="neo-session-toolbar">
                 <span className="neo-session-label">
-                  NEO MISSION LOG • {turns.length}{' '}
+                  NEO LIVE WEB AGENT • {turns.length}{' '}
                   {turns.length === 1 ? 'TASK' : 'TASKS'}
                 </span>
                 <button
@@ -912,6 +921,11 @@ export function NeoAssistantPage({
                             </div>
                           </div>
                         </div>
+
+                        <span className="neo-cyan-tag" title="Neo never checks out or enters payment details">
+                          <ShieldCheck size={11} style={{ marginRight: 4, verticalAlign: 'middle' }} />
+                          Read-Only Checkout Guard
+                        </span>
                       </div>
 
                       {/* Cyan Telemetry Execution Steps */}
@@ -946,6 +960,38 @@ export function NeoAssistantPage({
                           isStreaming={isStreaming && isLatest}
                         />
                       </div>
+
+                      {/* Real Source Pills Footer */}
+                      {turn.sources.length > 0 && (
+                        <div
+                          style={{
+                            marginTop: '14px',
+                            paddingTop: '12px',
+                            borderTop: '1px solid rgba(0, 195, 255, 0.14)',
+                            display: 'flex',
+                            flexWrap: 'wrap',
+                            gap: '7px',
+                          }}
+                        >
+                          {turn.sources.map((src, sIdx) => (
+                            <a
+                              key={sIdx}
+                              href={src.url}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="neo-ghost-cyan-btn"
+                              title={src.title}
+                            >
+                              <Globe size={11} />
+                              <span>
+                                {src.domain}
+                                {src.extractedPrice ? ` • ${src.extractedPrice}` : ''}
+                              </span>
+                              <ExternalLink size={10} />
+                            </a>
+                          ))}
+                        </div>
+                      )}
                     </div>
                   </article>
                 );
@@ -959,7 +1005,7 @@ export function NeoAssistantPage({
                 <textarea
                   rows={1}
                   className="neo-omnibar-textarea"
-                  placeholder="Give Neo a follow-up task..."
+                  placeholder="Search another real product deal, compare specs, or follow up..."
                   value={input}
                   onChange={(e) => setInput(e.target.value)}
                   onKeyDown={handleKeyDown}
@@ -991,7 +1037,7 @@ export function NeoAssistantPage({
             </div>
           </div>
 
-          {/* RIGHT PANE: Floating Cobalt-Glass Device Viewport */}
+          {/* RIGHT PANE: Floating Cobalt-Glass Live Web & Deals Viewport */}
           <aside className="neo-device-pane" aria-label="Neo Live Viewport">
             <div className="neo-device-window">
               <div className="neo-device-chrome">
@@ -1007,7 +1053,7 @@ export function NeoAssistantPage({
                     onClick={() => setStageTab('browser')}
                   >
                     <Globe size={12} />
-                    <span>Browser</span>
+                    <span>Web ({liveHits.length})</span>
                   </button>
                   <button
                     type="button"
@@ -1015,7 +1061,7 @@ export function NeoAssistantPage({
                     onClick={() => setStageTab('deals')}
                   >
                     <Tag size={12} />
-                    <span>Deals</span>
+                    <span>Live Deals</span>
                   </button>
                   <button
                     type="button"
@@ -1036,7 +1082,7 @@ export function NeoAssistantPage({
                     <div className="neo-stage-box">
                       <div className="neo-stage-heading">
                         <Zap size={13} color="#00e5ff" />
-                        <span>LIVE TELEMETRY</span>
+                        <span>LIVE WEB CRAWL LOG</span>
                       </div>
                       <div className="neo-log-lines">
                         {browserLogs.map((l, i) => (
@@ -1045,76 +1091,105 @@ export function NeoAssistantPage({
                       </div>
                     </div>
 
-                    <div className="neo-stage-box">
-                      <div className="neo-stage-heading">
-                        <Package size={13} color="#38bdf8" />
-                        <span>WATCHED DELIVERIES</span>
+                    {liveHits.map((hit, i) => (
+                      <div key={i} className="neo-stage-box">
+                        <div
+                          style={{
+                            display: 'flex',
+                            justifyContent: 'space-between',
+                            marginBottom: '4px',
+                          }}
+                        >
+                          <span className="neo-store-label">{hit.domain}</span>
+                          {hit.extractedPrice && (
+                            <span className="neo-cyan-tag">{hit.extractedPrice}</span>
+                          )}
+                        </div>
+                        <a
+                          href={hit.url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="neo-deal-name"
+                          style={{ display: 'block', textDecoration: 'underline' }}
+                        >
+                          {hit.title} ↗
+                        </a>
+                        <p className="neo-stage-copy">
+                          {hit.snippet.replace(/[#*|]/g, ' ').slice(0, 180)}...
+                        </p>
                       </div>
-                      <p className="neo-stage-copy">
-                        <strong>Keychron Q1 Max</strong> — Out for delivery via
-                        UPS (#1Z999AA101), arriving 2:15 – 4:15 PM.
-                      </p>
-                    </div>
+                    ))}
                   </>
                 )}
 
-                {stageTab === 'deals' &&
-                  deals.map((deal) => (
-                    <div key={deal.id} className="neo-stage-box">
-                      <div
-                        style={{
-                          display: 'flex',
-                          justifyContent: 'space-between',
-                          marginBottom: '4px',
-                        }}
-                      >
-                        <span className="neo-store-label">{deal.store}</span>
-                        <span className="neo-cyan-tag">{deal.badge}</span>
+                {stageTab === 'deals' && (
+                  <>
+                    {liveHits.length === 0 ? (
+                      <div className="neo-stage-box">
+                        <p className="neo-stage-copy">
+                          Ask Neo to find a deal on any item and real live store
+                          links &amp; prices will appear here.
+                        </p>
                       </div>
-                      <div className="neo-deal-name">{deal.product}</div>
-                      <div className="neo-deal-prices">
-                        <span className="neo-price-highlight">
-                          {deal.dealPrice}
-                        </span>
-                        <span className="neo-price-old">
-                          {deal.originalPrice}
-                        </span>
-                        <span className="neo-savings-pill">{deal.savings}</span>
-                      </div>
-                      <div style={{ display: 'flex', gap: '6px', marginTop: '10px' }}>
-                        <button
-                          type="button"
-                          className="neo-ghost-cyan-btn"
-                          onClick={() => {
-                            void navigator.clipboard.writeText(deal.couponCode);
-                            setCopiedCode(deal.id);
-                            onToast(`Copied promo code ${deal.couponCode}`);
-                            setTimeout(() => setCopiedCode(null), 1500);
-                          }}
-                        >
-                          {copiedCode === deal.id ? (
-                            <Check size={12} />
-                          ) : (
-                            <Copy size={12} />
+                    ) : (
+                      liveHits.map((hit, idx) => (
+                        <div key={idx} className="neo-stage-box">
+                          <div
+                            style={{
+                              display: 'flex',
+                              justifyContent: 'space-between',
+                              marginBottom: '4px',
+                            }}
+                          >
+                            <span className="neo-store-label">{hit.domain}</span>
+                            <span className="neo-cyan-tag">Live Web</span>
+                          </div>
+                          <div className="neo-deal-name">{hit.title}</div>
+                          {hit.extractedPrice && (
+                            <div className="neo-deal-prices">
+                              <span className="neo-price-highlight">
+                                {hit.extractedPrice}
+                              </span>
+                              <span className="neo-savings-pill">
+                                Spotted in listing
+                              </span>
+                            </div>
                           )}
-                          <span>{deal.couponCode}</span>
-                        </button>
-                        <button
-                          type="button"
-                          className="neo-blue-btn"
-                          style={{ flex: 1, justifyContent: 'center' }}
-                          onClick={() =>
-                            void runMission(
-                              `Inspect shipping speed, return policy, and price match options for ${deal.product} at ${deal.store} (${deal.dealPrice} with code ${deal.couponCode}).`
-                            )
-                          }
-                        >
-                          <Sparkles size={12} />
-                          <span>Verify Offer</span>
-                        </button>
-                      </div>
-                    </div>
-                  ))}
+                          <div
+                            style={{
+                              display: 'flex',
+                              gap: '6px',
+                              marginTop: '10px',
+                            }}
+                          >
+                            <a
+                              href={hit.url}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="neo-blue-btn"
+                              style={{ flex: 1, justifyContent: 'center' }}
+                            >
+                              <span>Open Store / Source</span>
+                              <ExternalLink size={12} />
+                            </a>
+                            <button
+                              type="button"
+                              className="neo-ghost-cyan-btn"
+                              onClick={() =>
+                                void runMission(
+                                  `Compare this listing (${hit.title} on ${hit.domain}) against other stores to check if there is a lower price or promo code.`
+                                )
+                              }
+                            >
+                              <Sparkles size={12} />
+                              <span>Compare</span>
+                            </button>
+                          </div>
+                        </div>
+                      ))
+                    )}
+                  </>
+                )}
 
                 {stageTab === 'inbox' &&
                   emails.map((em) => (

@@ -61,8 +61,29 @@ function CodeBlock({ language, code }: { language: string; code: string }) {
 }
 
 function renderInline(text: string): ReactNode[] {
-  const tokens = text.split(/(`[^`]+`|\*\*[^*]+\*\*|\*[^*]+\*)/g);
+  const tokens = text.split(
+    /(\[[^\]]+\]\(https?:\/\/[^\s)]+\)|`[^`]+`|\*\*[^*]+\*\*|\*[^*]+\*)/g
+  );
   return tokens.map((tok, idx) => {
+    const linkMatch = /^\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)$/.exec(tok);
+    if (linkMatch) {
+      return (
+        <a
+          key={idx}
+          href={linkMatch[2]}
+          target="_blank"
+          rel="noopener noreferrer"
+          style={{
+            color: '#38bdf8',
+            textDecoration: 'underline',
+            textUnderlineOffset: '2px',
+            fontWeight: 600,
+          }}
+        >
+          {linkMatch[1]} ↗
+        </a>
+      );
+    }
     if (tok.startsWith('`') && tok.endsWith('`') && tok.length >= 2) {
       return (
         <code key={idx} className="inline-code">
